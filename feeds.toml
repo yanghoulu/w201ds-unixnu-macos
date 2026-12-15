@@ -1,0 +1,5 @@
+[[source]]
+kind = "soc"
+name = "ums9621"
+git = "https://github.com/Enceka/unixnu-ums9621.git"
+commit = "f5a9ef4457910fe1b2309d466de5a25f5c90bde7"

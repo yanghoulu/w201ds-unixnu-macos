@@ -5,6 +5,7 @@ name = "w201ds"
 soc = "UMS9620"
 description = "ZTE W201DS (Unisoc T760 / UMS9620-AB) bare-metal macOS bring-up"
 kit = "w201ds"
+soc_source = "ums9621"
 os_profile = "macos-27.3-26C5035r"
 
 [package.defconfig]
