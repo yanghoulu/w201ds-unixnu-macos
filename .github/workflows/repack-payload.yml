@@ -55,7 +55,7 @@ jobs:
 
           cp "$GITHUB_WORKSPACE/prev/kernel.macho" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
           python3 "$GITHUB_WORKSPACE/device/scripts/strip-pac-kernel.py" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
-          python3 "$GITHUB_WORKSPACE/device/scripts/patch-w201ds-fb-diag.py" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
+          python3 "$GITHUB_WORKSPACE/device/scripts/enhance-panic-screen.py" .
           ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
           export UNIXNU_XNU_ARCH=arm64e
           export UNIXNU_IOS_VERSION=27.0
