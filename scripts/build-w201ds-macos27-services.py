@@ -292,15 +292,16 @@ extern "C" IOService *native_aes_allocate(void) { return OSTypeAlloc(NativeAES);
         '    return kIOReturnUnsupported;\n'
         '  }'
     )
-    for label, old, new in (
-        ('counters', aes_counters_old, aes_counters_new),
-        ('keyfn', aes_keyfn_old, aes_keyfn_new),
-        ('isKeySupported', aes_sup_old, aes_sup_new),
-        ('performAES', aes_perform_old, aes_perform_new),
-    ):
-        if aes_text.count(old) != 1:
-            raise SystemExit(f'NativeAES.cpp {label} anchor changed')
-        aes_text = aes_text.replace(old, new, 1)
+    if 'kFairPlayLocalKeySelector' not in aes_text:
+        for label, old, new in (
+            ('counters', aes_counters_old, aes_counters_new),
+            ('keyfn', aes_keyfn_old, aes_keyfn_new),
+            ('isKeySupported', aes_sup_old, aes_sup_new),
+            ('performAES', aes_perform_old, aes_perform_new),
+        ):
+            if aes_text.count(old) != 1:
+                raise SystemExit(f'NativeAES.cpp {label} anchor changed')
+            aes_text = aes_text.replace(old, new, 1)
     gen_aes = output / 'NativeAES.cpp'
     gen_aes.write_text(aes_text)
 
