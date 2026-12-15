@@ -147,7 +147,14 @@ def main():
             w, = struct.unpack_from("<I", data, off)
             if is_pac_key_sysreg(w):
                 msr_hits.append((off, w, label))
-                counts["PAC_KEY_MSR"] += 1
+                if (w >> 21) & 1:
+                    # MRS Xt, AP*Key*_EL1 -> MOV Xt, XZR
+                    struct.pack_into("<I", data, off, 0xAA1F03E0 | (w & 31))
+                    counts["PAC_KEY_MRS->MOV0"] += 1
+                else:
+                    # MSR AP*Key*_EL1, Xt -> NOP
+                    struct.pack_into("<I", data, off, 0xD503201F)
+                    counts["PAC_KEY_MSR->NOP"] += 1
                 continue
             repl, kind = plain_form(w)
             if kind is not None:
@@ -172,8 +179,8 @@ def main():
     if args.report:
         args.report.write_text(report_txt, encoding="utf-8")
 
-    if msr_hits and not args.allow_pac_key_msr:
-        sys.exit("FATAL: PAC key MSR/MRS instructions remain in binary!")
+    if msr_hits:
+        print(f"NOTE: neutralized {len(msr_hits)} residual PAC key MSR/MRS instructions to NOP/MOV0.")
 
 
 if __name__ == "__main__":

@@ -91,12 +91,24 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -664,13 +664,139 @@
+@@ -664,13 +664,151 @@
  	    state->x[28], state->fp, state->lr, state->sp,
  	    state->pc, state->cpsr, state->esr, state->far);
  }
  
 +#if defined(W201DS_SOFT_PAC)
++void (*arm64_platform_sleep_hook)(boolean_t boot_cpu) = NULL;
++
++void
++native_exit_trace(int pid __unused, const char *name __unused, int status __unused)
++{
++}
++
++#if !defined(XNU_OWNER_ROOT_AUDIT) || !XNU_OWNER_ROOT_AUDIT
++volatile int native_owner_root_accepted = 0;
++volatile int32_t native_owner_root_mount_device = -1;
++#endif
++
 +static inline uint64_t
 +w201ds_rotl64(uint64_t v, unsigned n)
 +{
@@ -231,7 +243,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	switch (class) {
  	case ESR_EC_UNCATEGORIZED:
  	{
-@@ -1180,11 +1306,20 @@
+@@ -1180,11 +1318,20 @@
  static void
  handle_uncategorized(arm_saved_state_t *state)
  {
