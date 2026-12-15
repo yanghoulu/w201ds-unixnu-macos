@@ -1,13 +1,15 @@
-name: Build W201DS macOS 27.3 XNU (Stage 4B Prelinked)
+name: Build W201DS macOS 27.3 XNU (Stage 5A-2 Storage + Userspace)
 
 on:
   push:
     branches: [main]
     paths:
+      - 'board.toml'
       - 'configs/**'
+      - 'drivers/**'
       - 'patches/**'
       - 'prebuilt/**'
-      - 'scripts/strip-pac-kernel.py'
+      - 'scripts/**'
       - '.github/workflows/build-w201ds-macos.yml'
   workflow_dispatch:
     inputs:
@@ -26,8 +28,8 @@ env:
   HOMEBREW_NO_ENV_HINTS: 1
 
 jobs:
-  build-stage4b:
-    name: Build W201DS Prelinked Non-PAC macOS 27.3 Kernelcache
+  build-stage5a2:
+    name: Build W201DS Non-PAC macOS 27.3 Kernel + NativeEmmc + Data Seed
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -49,7 +51,7 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja unifdef llvm lld mtools dtc
+          brew install cmake ninja unifdef llvm lld mtools dtc blacktop/tap/ipsw
           mkdir -p "$GITHUB_WORKSPACE/clang-bin"
           ln -sf /opt/homebrew/opt/llvm/bin/* "$GITHUB_WORKSPACE/clang-bin/"
           ln -sf /opt/homebrew/opt/lld/bin/* "$GITHUB_WORKSPACE/clang-bin/"
@@ -57,6 +59,7 @@ jobs:
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/lld/bin" >> "$GITHUB_PATH"
           python3 --version
+          ipsw version || true
           xcodebuild -version || true
 
       - name: Use verified UniXNU.efi and DarwinBoot.efi from board repo
@@ -73,7 +76,7 @@ jobs:
           ./unixnu fetch --os macos-27
           ./unixnu status --json --os macos-27
 
-      - name: Build W201DS Non-PAC macOS 27.3 prelinked kernelcache (Stage 4B)
+      - name: Build W201DS Non-PAC macOS 27.3 prelinked kernelcache with W201dsEmmc + NativeRamBlock
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
@@ -90,7 +93,18 @@ jobs:
           cat "$GITHUB_WORKSPACE/strip-pac-report.txt"
           UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 python3 scripts/seal-source-crypto-kernel.py "$KERNEL"
 
-      - name: Build 128 MiB FAT32 payload.img with panic_screen, TrustCaches, and EFI loader
+      - name: Prepare merged 3-module TrustCache bundle and 82 GiB macOS Data APFS seed
+        working-directory: UniXNU
+        run: |
+          python3 "$GITHUB_WORKSPACE/device/scripts/make-w201ds-stage5a2-inputs.py" \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --device "$GITHUB_WORKSPACE/device" \
+            --out-dir "$GITHUB_WORKSPACE/stage5a2-inputs" \
+            --data-gib 82 \
+            --volume-uuid A7B710F0-8650-4D27-9A01-26C5035F0001
+          ls -lh "$GITHUB_WORKSPACE/stage5a2-inputs"
+
+      - name: Build FAT32 payload.img with panic_screen, TrustCache bundle, Data seed, and EFI loader
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
@@ -101,7 +115,9 @@ jobs:
 
           ./unixnu build payload --os macos-27 \
             --uefi "$GITHUB_WORKSPACE/uefi-font" \
-            --unique-chip-id 000000000000201d
+            --unique-chip-id 000000000000201d \
+            --trust-cache "$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" \
+            --data-ramdisk "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr"
           PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
           ls -lh "$PAYLOAD"
 
@@ -126,19 +142,16 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
           cp "$GITHUB_WORKSPACE/strip-pac-report.txt" "$GITHUB_WORKSPACE/dist/"
-          # Extract the panic_screen-patched + double-sealed kernel from payload.img too
+          cp "$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" "$GITHUB_WORKSPACE/dist/"
+          cp "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" "$GITHUB_WORKSPACE/dist/"
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho "$GITHUB_WORKSPACE/dist/kernel_patched.macho"
-          # Ensure [ui] scale = 2 is set in unixnu.toml for 4+ multi-OS entries
-          mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml "$GITHUB_WORKSPACE/unixnu.toml"
-          python3 -c 'import sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(t.replace("version = 1\n","version = 1\n[ui]\nscale = 2\nlogo = true\n",1) if "[ui]" not in t else t)' "$GITHUB_WORKSPACE/unixnu.toml"
-          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
-          cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
+          mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho.adt "$GITHUB_WORKSPACE/dist/kernel_patched.macho.adt"
           ls -lh "$GITHUB_WORKSPACE/dist"
 
-      - name: Upload Stage 4B prelinked payload artifact (1-day retention, deleted after local download)
+      - name: Upload Stage 5A-2 payload artifact (1-day retention, deleted after local download)
         uses: actions/upload-artifact@v4
         with:
-          name: w201ds-macos-stage4b
+          name: w201ds-macos-stage5a2
           path: dist/
           retention-days: 1
 
@@ -146,7 +159,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: w201ds-macos-stage4b-logs
+          name: w201ds-macos-stage5a2-logs
           path: UniXNU/out/w201ds/**/logs/
           if-no-files-found: ignore
           retention-days: 1

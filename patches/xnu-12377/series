@@ -5,3 +5,4 @@
 04-w201ds-macos-user-va-pmap.patch
 05-w201ds-el0-pac-page-rewriter.patch
 06-w201ds-armv83-insn-emul.patch
+07-w201ds-storage-and-uart.patch
