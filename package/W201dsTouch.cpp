@@ -38,20 +38,14 @@ constexpr uint64_t kSpiMapSize         = 0x00001000ULL;
 
 // Unisoc sprd,sc9860-spi / ums9620-spi register offsets (drivers/spi/spi-sprd.c)
 constexpr uint32_t kSpiTxd             = 0x00U;
-constexpr uint32_t kSpiClkd            = 0x04U;
 constexpr uint32_t kSpiCtl0            = 0x08U;
 constexpr uint32_t kSpiCtl1            = 0x0CU;
-constexpr uint32_t kSpiCtl2            = 0x10U;
-constexpr uint32_t kSpiCtl4            = 0x18U;
-constexpr uint32_t kSpiCtl5            = 0x1CU;
 constexpr uint32_t kSpiSts2            = 0x34U;
-constexpr uint32_t kSpiCtl7            = 0x4CU;
 constexpr uint32_t kSpiCtl8            = 0x54U;
 constexpr uint32_t kSpiCtl9            = 0x58U;
 constexpr uint32_t kSpiCtl12           = 0x64U;
 
 constexpr uint32_t kSpiStsRxEmpty      = (1U << 5);
-constexpr uint32_t kSpiStsTxEmpty      = (1U << 7);
 constexpr uint32_t kSpiStsBusy         = (1U << 8);
 
 // Native panel resolution from DT (himax,panel-coords = 0..1199 x 0..1919)
