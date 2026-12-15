@@ -54,6 +54,7 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
 
           cp "$GITHUB_WORKSPACE/prev/kernel.macho" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
+          python3 "$GITHUB_WORKSPACE/device/scripts/strip-pac-kernel.py" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
           python3 "$GITHUB_WORKSPACE/device/scripts/patch-w201ds-fb-diag.py" "$GITHUB_WORKSPACE/prev/kernel_diag.macho"
           ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
           export UNIXNU_XNU_ARCH=arm64e

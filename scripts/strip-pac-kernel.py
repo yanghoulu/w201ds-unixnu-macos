@@ -99,13 +99,17 @@ def collect_exec_ranges(buf: bytes, mh_off: int, seen: set, ranges: list):
         cmd, cmdsize = struct.unpack_from("<II", buf, pos)
         if cmd == LC_SEGMENT_64:
             segname = buf[pos + 8:pos + 24].split(b"\x00", 1)[0].decode("ascii", "replace")
-            nsects, = struct.unpack_from("<I", buf, pos + 64)
+            initprot, nsects = struct.unpack_from("<II", buf, pos + 60)
             spos = pos + 72
             for _s in range(nsects):
                 sectname = buf[spos:spos + 16].split(b"\x00", 1)[0].decode("ascii", "replace")
                 size, offset = struct.unpack_from("<QI", buf, spos + 40)
                 sflags, = struct.unpack_from("<I", buf, spos + 64)
-                if (sflags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS)) and size > 0 and offset > 0:
+                is_exec = bool(
+                    (sflags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS))
+                    or ((initprot & 4) and "text" in sectname.lower())
+                )
+                if is_exec and size > 0 and offset > 0:
                     ranges.append((offset, offset + size, f"{segname},{sectname}"))
                 spos += 80
         elif cmd == LC_FILESET_ENTRY:
