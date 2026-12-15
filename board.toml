@@ -37,12 +37,12 @@ include_dirs = ["device:dts"]
 
 [payload]
 volume = "UNIXNU"
-size_mib = 128
+size_mib = 320
 loader = "payload"
 title = "W201DS macOS 27.3"
 dram_size = "0x200000000"
 panic_screen = true
-timeout = 2
+timeout = 5
 kernel_args = [
   "-v",
   "vc-text=1",
