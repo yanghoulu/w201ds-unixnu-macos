@@ -1,0 +1,71 @@
+name: Repack W201DS Payload with Panic Screen & Probes
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: Source Stage 4A run ID containing w201ds-macos-stage4a
+        required: true
+        default: "49477192763"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  repack:
+    name: Repack W201DS Payload (Stage Probes + Panic Screen)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout W201DS board repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Checkout UniXNU upstream
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: main
+          path: UniXNU
+          fetch-depth: 1
+
+      - name: Install payload/probe tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm mtools device-tree-compiler
+
+      - name: Download existing Stage 4A kernel & EFI binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/prev"
+          gh run download "${{ inputs.kernel_run_id }}"             -R "${{ github.repository }}"             -n w201ds-macos-stage4a             -D "$GITHUB_WORKSPACE/prev"
+          ls -lh "$GITHUB_WORKSPACE/prev"
+
+      - name: Configure and build probed + panic-screen payload.img
+        working-directory: UniXNU
+        run: |
+          ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
+          UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0             ./unixnu build payload --os macos-27             --kernel "$GITHUB_WORKSPACE/prev/kernel.macho"             --unique-chip-id 000000000000201d
+          PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
+          ls -lh "$PAYLOAD"
+
+          printf '%s\n'             '@echo -off'             'echo W201DS UniXNU Non-PAC macOS Bootloader'             'for %d in fs0 fs1 fs2 fs3 fs4 fs5'             '  if exist %d:\EFI\UniXNU\UniXNU.efi then'             '    %d:\EFI\UniXNU\UniXNU.efi'             '  endif'             'endfor'             > "$GITHUB_WORKSPACE/startup.nsh"
+          export MTOOLS_SKIP_CHECK=1
+          mmd -i "$PAYLOAD" ::/EFI/BOOT || true
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/prev/UniXNU.efi" ::/EFI/UniXNU/UniXNU.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/prev/UniXNU.efi" ::/EFI/BOOT/BOOTAA64.EFI
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/prev/DarwinBoot.efi" ::/EFI/UniXNU/Payloads/DarwinBoot.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/prev/DarwinBoot.efi" ::/EFI/UniXNU/DarwinBoot.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/startup.nsh" ::/startup.nsh
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
+          ls -lh "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload probed payload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-macos-stage4a-panic
+          path: dist/

@@ -3,6 +3,11 @@ name: Build W201DS macOS XNU (Stage 4A)
 on:
   push:
     branches: [main]
+    paths:
+      - 'configs/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - '.github/workflows/build-w201ds-macos.yml'
   workflow_dispatch:
     inputs:
       xcode:

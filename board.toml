@@ -39,9 +39,9 @@ include_dirs = ["device:dts"]
 volume = "UNIXNU"
 size_mib = 64
 loader = "payload"
-title = "W201DS macOS 27 (Non-PAC Bring-up)"
+title = "W201DS macOS 27"
 dram_size = "0x200000000"
-panic_screen = false
+panic_screen = true
 timeout = 2
 kernel_args = [
   "-v",
@@ -51,6 +51,7 @@ kernel_args = [
   "timebase-hz=26000000",
   "-no_slto_panic",
   "use_contiguous_hint=0",
+  "kt_fixed_zones=120",
 ]
 
 [payload.adt]
