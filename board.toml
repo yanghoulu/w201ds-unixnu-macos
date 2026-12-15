@@ -18,17 +18,18 @@ archives = [
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
-  "component:SoftwareAES",
-  "component:RamBlock",
-  "component:AppleKeyStoreState",
-  "build-software-aes-bindings.py",
   "build-libpthread-kernel.py",
 ]
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
-patch_series = ["arch:patches/xnu/series", "device:patches/xnu-12377/pre-series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+patch_series = [
+  "arch:patches/xnu/series",
+  "soc:patches/xnu/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu-12377/series",
+]
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "AppleKeyStoreState", "XnuPrelink"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink"]
 
 [device_tree]
 source = "device:dts/w201ds.dts"
@@ -37,9 +38,9 @@ include_dirs = ["device:dts"]
 [payload]
 volume = "UNIXNU"
 size_mib = 64
-loader = "firmware"
+loader = "payload"
 title = "W201DS macOS 27 (Non-PAC Bring-up)"
-dram_size = "0x80000000"
+dram_size = "0x200000000"
 panic_screen = false
 timeout = 2
 kernel_args = [
@@ -47,11 +48,11 @@ kernel_args = [
   "vc-text=1",
   "serial=3",
   "debug=0x14e",
-  "timebase-hz=24000000",
+  "timebase-hz=26000000",
   "-no_slto_panic",
   "use_contiguous_hint=0",
 ]
 
 [payload.adt]
 chip_id = "6050"
-owned_memory_size = "0x20000000"
+owned_memory_size = "0x40000000"

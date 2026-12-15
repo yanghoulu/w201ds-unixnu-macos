@@ -82,7 +82,7 @@ jobs:
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
           ./unixnu build kernel --skip-prelink --os macos-27
 
-      - name: Strip arm64e PAC instructions and audit 0 PAC-key MSRs
+      - name: Strip arm64e PAC instructions and reseal source corecrypto HMAC
         working-directory: UniXNU
         run: |
           KERNEL=$(find out/w201ds -name kernel.macho | head -n 1)
@@ -90,11 +90,10 @@ jobs:
           test -f "$KERNEL"
           python3 "$GITHUB_WORKSPACE/device/scripts/strip-pac-kernel.py" "$KERNEL" \
             --report "$GITHUB_WORKSPACE/strip-pac-report.txt"
-          if grep -q "_source_corecrypto14_bootstrap" "$KERNEL"; then
-            python3 scripts/seal-source-crypto-kernel.py "$KERNEL" || true
-          fi
+          cat "$GITHUB_WORKSPACE/strip-pac-report.txt"
+          UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 python3 scripts/seal-source-crypto-kernel.py "$KERNEL"
 
-      - name: Build FAT32 payload.img and inject UniXNU + DarwinBoot + startup.nsh
+      - name: Build FAT32 payload.img and inject UniXNU + DarwinBoot + BOOTAA64 + startup.nsh
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
@@ -107,18 +106,21 @@ jobs:
             '@echo -off' \
             'echo W201DS UniXNU Non-PAC macOS Bootloader' \
             'for %d in fs0 fs1 fs2 fs3 fs4 fs5' \
-            '  if exist %d:\EFI\UniXNU\DarwinBoot.efi then' \
-            '    echo Found UNIXNU volume on %d:' \
-            '    load %d:\EFI\UniXNU\DarwinBoot.efi' \
+            '  if exist %d:\EFI\UniXNU\UniXNU.efi then' \
+            '    echo Launching UniXNU from %d:' \
             '    %d:\EFI\UniXNU\UniXNU.efi' \
             '  endif' \
             'endfor' \
             > "$GITHUB_WORKSPACE/startup.nsh"
           export MTOOLS_SKIP_CHECK=1
+          mmd -i "$PAYLOAD" ::/EFI/BOOT || true
           mcopy -o -i "$PAYLOAD" package/Build/Out/AARCH64-RELEASE/UniXNU.efi ::/EFI/UniXNU/UniXNU.efi
+          mcopy -o -i "$PAYLOAD" package/Build/Out/AARCH64-RELEASE/UniXNU.efi ::/EFI/BOOT/BOOTAA64.EFI
+          mcopy -o -i "$PAYLOAD" build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi ::/EFI/UniXNU/Payloads/DarwinBoot.efi
           mcopy -o -i "$PAYLOAD" build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi ::/EFI/UniXNU/DarwinBoot.efi
           mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/startup.nsh" ::/startup.nsh
           mdir -i "$PAYLOAD" ::/
+          mdir -i "$PAYLOAD" ::/EFI/BOOT/
           mdir -i "$PAYLOAD" ::/EFI/UniXNU/
           mdir -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/
 
