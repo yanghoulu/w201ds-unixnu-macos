@@ -53,6 +53,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/main/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h" -o "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
           ls -lh "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
 
+          sed -i "s/'-Oz'/'-Oz', '-moutline', '-fomit-frame-pointer', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables'/" scripts/patch-xnu-entry-probe.py
           ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
           export UNIXNU_XNU_ARCH=arm64e
           export UNIXNU_IOS_VERSION=27.0
