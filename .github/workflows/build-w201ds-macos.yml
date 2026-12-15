@@ -133,18 +133,7 @@ jobs:
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho "$GITHUB_WORKSPACE/dist/kernel_patched.macho"
           # Ensure [ui] scale = 2 is set in unixnu.toml for 4+ multi-OS entries
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml "$GITHUB_WORKSPACE/unixnu.toml"
-          python3 -c '
-p = "'"$GITHUB_WORKSPACE/unixnu.toml"'"
-t = open(p).read()
-if "[ui]" not in t:
-    t = t.replace("version = 1
-", "version = 1
-[ui]
-scale = 2
-logo = true
-", 1)
-    open(p, "w").write(t)
-'
+          python3 -c 'import sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(t.replace("version = 1\n","version = 1\n[ui]\nscale = 2\nlogo = true\n",1) if "[ui]" not in t else t)' "$GITHUB_WORKSPACE/unixnu.toml"
           mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
           cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
           ls -lh "$GITHUB_WORKSPACE/dist"
