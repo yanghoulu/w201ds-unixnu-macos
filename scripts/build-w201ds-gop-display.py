@@ -2589,10 +2589,23 @@ def main():
     if not catalog.is_symlink():
         raise SystemExit('Expected the fixed framework catalog link in the resolved tree')
     framework = catalog.resolve().parent
-    gop_dir = framework / 'drivers/GopFramebuffer'
-    if not (gop_dir / DISPLAY_SOURCE).is_file():
-        raise SystemExit(f'Missing GopFramebuffer submodule: {gop_dir}')
+    output = tree / 'build/w201ds-gop-display'
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / 'libW201dsGopDisplay.a'
+    archive.unlink(missing_ok=True)
+
+    pinned_sha = 'b0d812d578efa2acb005b66f73168891719af09a'
+    gop_dir = output / 'gop-src-pinned'
+    if not (gop_dir / DISPLAY_SOURCE).is_file() or revision(gop_dir) != pinned_sha:
+        if gop_dir.exists():
+            import shutil
+            shutil.rmtree(gop_dir)
+        subprocess.run(['git', 'init', str(gop_dir)], check=True)
+        subprocess.run(['git', '-C', str(gop_dir), 'remote', 'add', 'origin', 'https://github.com/UniXNU/GopFramebuffer.git'], check=True)
+        subprocess.run(['git', '-C', str(gop_dir), 'fetch', '--depth', '1', 'origin', pinned_sha], check=True)
+        subprocess.run(['git', '-C', str(gop_dir), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
     expected_gop = revision(gop_dir)
+    print(f'W201DS GopDisplay: using pinned GopFramebuffer @ {expected_gop}')
 
     records = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
     cpp_record_path = records / 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
@@ -2609,11 +2622,6 @@ def main():
     if abi['kernelcache_sha256'] != 'd1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9':
         raise SystemExit('Fixture is not the pinned 26C5035r kernelcache')
     report = abi_check.check_fixture(abi)
-
-    output = tree / 'build/w201ds-gop-display'
-    output.mkdir(parents=True, exist_ok=True)
-    archive = output / 'libW201dsGopDisplay.a'
-    archive.unlink(missing_ok=True)
 
     generate_abi_header(output / 'OriginalLegacyFramebufferABI.h', abi)
     gen_display = output / DISPLAY_SOURCE
