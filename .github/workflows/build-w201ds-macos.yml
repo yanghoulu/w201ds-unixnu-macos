@@ -100,8 +100,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib"
           curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/main/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h" \
             -o "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
-          sed -i '' "s/TIMEBASE = 19200000/TIMEBASE = 26000000/" scripts/patch-xnu-entry-probe.py
-          sed -i '' "s/'-Oz'/'-Oz', '-moutline', '-fomit-frame-pointer', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables'/" scripts/patch-xnu-entry-probe.py
+          python3 "$GITHUB_WORKSPACE/device/scripts/enhance-panic-screen.py" .
 
           ./unixnu build payload --os macos-27 \
             --uefi "$GITHUB_WORKSPACE/uefi-font" \
@@ -130,8 +129,24 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
           cp "$GITHUB_WORKSPACE/strip-pac-report.txt" "$GITHUB_WORKSPACE/dist/"
-          KERNEL=$(find out/w201ds -name kernel.macho | head -n 1)
-          cp "$KERNEL" "$GITHUB_WORKSPACE/dist/kernel_prelinked.macho"
+          # Extract the panic_screen-patched + double-sealed kernel from payload.img too
+          mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho "$GITHUB_WORKSPACE/dist/kernel_patched.macho"
+          # Ensure [ui] scale = 2 is set in unixnu.toml for 4+ multi-OS entries
+          mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml "$GITHUB_WORKSPACE/unixnu.toml"
+          python3 -c '
+p = "'"$GITHUB_WORKSPACE/unixnu.toml"'"
+t = open(p).read()
+if "[ui]" not in t:
+    t = t.replace("version = 1
+", "version = 1
+[ui]
+scale = 2
+logo = true
+", 1)
+    open(p, "w").write(t)
+'
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
+          cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
           ls -lh "$GITHUB_WORKSPACE/dist"
 
       - name: Upload Stage 4B prelinked payload artifact (1-day retention, deleted after local download)

@@ -47,6 +47,10 @@ _start:
   b.ne 1b
   mrs  x1, ttbr0_el1
   and  x1, x1, #0x0000fffffffff000
+  ldr  x3, [x1]
+  tbz  x3, #1, 2f
+  and  x1, x3, #0x0000fffffffff000
+2:
   movz x2, #0x0705
   movk x2, #0x8000, lsl #16
   movk x2, #0x0060, lsl #48
@@ -64,11 +68,11 @@ txt = txt.replace(old_s2, new_s2, 1)
 
 txt = txt.replace(
     "if len(code) > CAVE_SIZE:",
-    "if len(code) > (0x70 if stage == 2 else CAVE_SIZE):",
+    "if len(code) > (0x80 if stage == 2 else CAVE_SIZE):",
 )
 txt = txt.replace(
     "PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE",
-    "PANIC_CAVE = max(CAVES[stage] + (0x70 if stage == 2 else CAVE_SIZE) for _, stage, _ in sites)",
+    "PANIC_CAVE = max(CAVES[stage] + (0x80 if stage == 2 else CAVE_SIZE) for _, stage, _ in sites)",
 )
 txt = txt.replace(
     "'-Oz', f'-DVINFO={VINFO_VA:#x}UL',",

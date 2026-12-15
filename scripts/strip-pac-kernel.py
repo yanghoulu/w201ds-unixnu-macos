@@ -168,6 +168,40 @@ def main():
 
     args.kernel.write_bytes(data)
 
+    # Reseal com.apple.kec.corecrypto __TEXT.__fips_hmacs inside MH_FILESET so
+    # Apple's prelinked corecrypto FIPS Kernel POST passes after PAC stripping.
+    import hashlib, hmac
+    if struct.unpack_from("<I", data, 12)[0] == 12:
+        p = 32
+        for _ in range(struct.unpack_from("<I", data, 16)[0]):
+            c, s = struct.unpack_from("<II", data, p)
+            if c == LC_FILESET_ENTRY:
+                _, fo, noff = struct.unpack_from("<QQI", data, p + 8)
+                en = data[p + noff:data.find(b"\x00", p + noff)].decode("ascii", "ignore")
+                if en == "com.apple.kec.corecrypto":
+                    q = fo + 32
+                    t_inf = h_inf = None
+                    for _ in range(struct.unpack_from("<I", data, fo + 16)[0]):
+                        c2, s2 = struct.unpack_from("<II", data, q)
+                        if c2 == LC_SEGMENT_64:
+                            sp = q + 72
+                            for _ in range(struct.unpack_from("<I", data, q + 64)[0]):
+                                sn = data[sp:sp + 16].split(b"\x00", 1)[0].decode("ascii", "ignore")
+                                sg = data[sp + 16:sp + 32].split(b"\x00", 1)[0].decode("ascii", "ignore")
+                                _, sz, sf = struct.unpack_from("<QQI", data, sp + 32)
+                                if sg in ("__TEXT_EXEC", "__TEXT") and sn == "__text" and t_inf is None:
+                                    t_inf = (sf, sz)
+                                elif sg == "__TEXT" and sn == "__fips_hmacs":
+                                    h_inf = (sf, sz)
+                                sp += 80
+                        q += s2
+                    if t_inf and h_inf and h_inf[1] == 32:
+                        digest = hmac.new(b"\x00" * 32, data[t_inf[0]:t_inf[0] + t_inf[1]], hashlib.sha256).digest()
+                        data[h_inf[0]:h_inf[0] + 32] = digest
+                        args.kernel.write_bytes(data)
+                        counts["FIPS_HMAC_RESEALED"] += 1
+            p += s
+
     lines = [
         f"strip-pac-kernel: {args.kernel} ({len(data)} bytes)",
         f"  Mach-O headers visited: {len(seen)}, merged exec ranges: {len(merged)}",
