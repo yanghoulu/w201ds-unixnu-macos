@@ -42,56 +42,60 @@ public:
         if (!IONVRAMController::init() || bankSize == 0) {
             return false;
         }
-        fBuf = (uint8_t *)IOMallocZero(bankSize);
+        fBuf = static_cast<uint8_t *>(IOMallocData(bankSize));
         if (!fBuf) {
             return false;
         }
-        fSize = bankSize;
-        if (initialData && initialLen > 0) {
-            size_t copyLen = initialLen < bankSize ? initialLen : bankSize;
-            memcpy(fBuf, initialData, copyLen);
+        memset(fBuf, 0, bankSize);
+        if (initialData && initialLen) {
+            const size_t n = initialLen < bankSize ? initialLen : bankSize;
+            memcpy(fBuf, initialData, n);
         }
+        fSize = bankSize;
         return true;
     }
 
     void free() override
     {
         if (fBuf) {
-            IOFree(fBuf, fSize);
+            IOFreeData(fBuf, fSize);
             fBuf = nullptr;
             fSize = 0;
         }
         IONVRAMController::free();
     }
 
-    IOReturn openNVRAM() override { return kIOReturnSuccess; }
-    IOReturn read(IOByteCount offset, UInt8 *buffer, IOByteCount length) override
+    IOReturn select(uint32_t bank) override
     {
-        if (!fBuf || !buffer || offset >= fSize) {
-            return kIOReturnBadArgument;
-        }
-        IOByteCount avail = fSize - offset;
-        IOByteCount n = length < avail ? length : avail;
-        memcpy(buffer, fBuf + offset, n);
-        return kIOReturnSuccess;
+        return bank == 0 ? kIOReturnSuccess : kIOReturnBadArgument;
     }
-    IOReturn write(IOByteCount offset, UInt8 *buffer, IOByteCount length) override
-    {
-        if (!fBuf || !buffer || offset >= fSize) {
-            return kIOReturnBadArgument;
-        }
-        IOByteCount avail = fSize - offset;
-        IOByteCount n = length < avail ? length : avail;
-        memcpy(fBuf + offset, buffer, n);
-        return kIOReturnSuccess;
-    }
-    void sync() override {}
-    IOReturn select(UInt32) override { return kIOReturnSuccess; }
+
     IOReturn eraseBank() override
     {
-        if (fBuf && fSize) {
-            memset(fBuf, 0, fSize);
+        if (!fBuf) {
+            return kIOReturnNotReady;
         }
+        memset(fBuf, 0, fSize);
+        return kIOReturnSuccess;
+    }
+
+    void sync() override {}
+
+    IOReturn read(IOByteCount offset, UInt8 *buffer, IOByteCount length) override
+    {
+        if (!fBuf || !buffer || offset > fSize || length > fSize - offset) {
+            return kIOReturnBadArgument;
+        }
+        memcpy(buffer, fBuf + offset, length);
+        return kIOReturnSuccess;
+    }
+
+    IOReturn write(IOByteCount offset, UInt8 *buffer, IOByteCount length) override
+    {
+        if (!fBuf || !buffer || offset > fSize || length > fSize - offset) {
+            return kIOReturnBadArgument;
+        }
+        memcpy(fBuf + offset, buffer, length);
         return kIOReturnSuccess;
     }
 };
