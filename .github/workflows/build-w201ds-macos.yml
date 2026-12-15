@@ -49,6 +49,19 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: Pin GopFramebuffer, SoftwareAES, and AppleKeyStoreState driver submodules
+        working-directory: UniXNU
+        run: |
+          for spec in \
+            "drivers/GopFramebuffer:b0d812d578efa2acb005b66f73168891719af09a" \
+            "drivers/SoftwareAES:da07dd5c7d62bbe960f5bd4fe7789574d3a49d8c" \
+            "drivers/AppleKeyStoreState:6ff4f11d8fdf853351f8d98e1bbe1373fb8da2e6"; do
+            dir="${spec%%:*}"
+            sha="${spec##*:}"
+            git -C "$dir" fetch --depth 1 origin "$sha"
+            git -C "$dir" checkout --detach "$sha"
+          done
+
       - name: Install build dependencies
         run: |
           brew install cmake ninja unifdef llvm lld mtools dtc
