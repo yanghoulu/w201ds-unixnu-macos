@@ -104,15 +104,40 @@ jobs:
           cat "$GITHUB_WORKSPACE/strip-pac-report.txt"
           UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 python3 scripts/seal-source-crypto-kernel.py "$KERNEL"
 
-      - name: Prepare placeholder TrustCache and Data seed for ADT generation (real assets packed locally)
+      - name: Prepare placeholder TrustCache, Data seed, and real macOS 27.3 runtime gpuaddon
         working-directory: UniXNU
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/stage5a2-inputs"
+          mkdir -p "$GITHUB_WORKSPACE/stage5a2-inputs" "$GITHUB_WORKSPACE/addon-work/bootshim" \
+                   "$GITHUB_WORKSPACE/addon-work/template" "$GITHUB_WORKSPACE/addon-work/absent"
           dd if=/dev/zero of="$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" bs=4096 count=1
           dd if=/dev/zero of="$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" bs=4096 count=1
+
+          # 1. Build owner apfs_boot_util shim (fixes launchd mount-phase-1/2 SIGABRT on read-only OS volume)
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          xcrun --sdk macosx clang -target arm64e-apple-macos27.0 -isysroot "$SDK" -O2 -Wall -Werror \
+            scripts/macos-boot-shims/apfs_boot_util.c -o "$GITHUB_WORKSPACE/addon-work/bootshim/apfs_boot_util"
+          codesign --force --sign - --pagesize 4096 --identifier org.unixnu.apfs_boot_util \
+            "$GITHUB_WORKSPACE/addon-work/bootshim/apfs_boot_util"
+
+          # 2. Build unixnu-absentd stand-in daemon
+          python3 scripts/absent-service/build.py "$GITHUB_WORKSPACE/addon-work/absent" macos27
+
+          # 3. Create .skipbuddy user template marker (skips MiniBuddy Setup Assistant on login)
+          touch "$GITHUB_WORKSPACE/addon-work/template/.skipbuddy"
+
+          # 4. Pack all entries into NGPUADD2 gpuaddon and export executable CDHashes
+          python3 -c "import pathlib, struct; pathlib.Path('$GITHUB_WORKSPACE/addon-work/empty.bin').write_bytes(struct.pack('<8sIIQ', b'NGPUADD2', 0, 0, 24))"
+          python3 scripts/addon-add-dir.py \
+            "$GITHUB_WORKSPACE/addon-work/empty.bin" \
+            "$GITHUB_WORKSPACE/stage5a2-inputs/w201ds-macos27.gpuaddon" \
+            bootshim "$GITHUB_WORKSPACE/addon-work/bootshim" \
+            bin "$GITHUB_WORKSPACE/addon-work/absent/bin" \
+            "Library/User Template/Non_localized" "$GITHUB_WORKSPACE/addon-work/template"
+
+          python3 -c "import pathlib, re, subprocess, sys; exes = [pathlib.Path('$GITHUB_WORKSPACE/addon-work/bootshim/apfs_boot_util'), pathlib.Path('$GITHUB_WORKSPACE/addon-work/absent/bin/unixnu-absentd')]; hashes = [re.search(r'^CDHash=([0-9a-f]{40})$', subprocess.run(['codesign', '--display', '--verbose=4', str(e)], check=True, capture_output=True, text=True).stderr, re.M).group(1) for e in exes]; print('CDHashes:', hashes); pathlib.Path('$GITHUB_WORKSPACE/stage5a2-inputs/addon-cdhashes.txt').write_text('\n'.join(hashes) + '\n')"
           ls -lh "$GITHUB_WORKSPACE/stage5a2-inputs"
 
-      - name: Build FAT32 payload.img with panic_screen, TrustCache bundle, Data seed, and EFI loader
+      - name: Build FAT32 payload.img with panic_screen, TrustCache bundle, Data seed, gpuaddon, and EFI loader
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
@@ -125,7 +150,8 @@ jobs:
             --uefi "$GITHUB_WORKSPACE/uefi-font" \
             --unique-chip-id 000000000000201d \
             --trust-cache "$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" \
-            --data-ramdisk "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr"
+            --data-ramdisk "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" \
+            --gpu-addon "$GITHUB_WORKSPACE/stage5a2-inputs/w201ds-macos27.gpuaddon"
           PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
           ls -lh "$PAYLOAD"
 
@@ -152,6 +178,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/strip-pac-report.txt" "$GITHUB_WORKSPACE/dist/"
           cp "$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" "$GITHUB_WORKSPACE/dist/"
           cp "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" "$GITHUB_WORKSPACE/dist/"
+          cp "$GITHUB_WORKSPACE/stage5a2-inputs/w201ds-macos27.gpuaddon" "$GITHUB_WORKSPACE/dist/"
+          cp "$GITHUB_WORKSPACE/stage5a2-inputs/addon-cdhashes.txt" "$GITHUB_WORKSPACE/dist/"
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho "$GITHUB_WORKSPACE/dist/kernel_patched.macho"
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho.adt "$GITHUB_WORKSPACE/dist/kernel_patched.macho.adt"
           ls -lh "$GITHUB_WORKSPACE/dist"

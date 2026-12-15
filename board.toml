@@ -62,12 +62,17 @@ kernel_args = [
   "no-lc=1",
   "disable-watchdogd=1",
   "apfs-boot-shim=1",
+  "gpu-addon=1",
   "aks=1",
-  "aks-sls=3",
+  "ethernet=1",
   "w201ds-emmc=1",
+  "w201ds-battery=1",
+  "w201ds-usb=1",
+  "w201ds-touch=1",
   "data-persist=2",
   "vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd",
 ]
+text_fixups = ["dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5"]
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0

@@ -439,12 +439,15 @@ extern "C" IOService *native_aes_allocate(void) { return OSTypeAlloc(NativeAES);
     gen_aks = output / 'NativeKeyStoreEvents.cpp'
     gen_aks.write_text(patched_aks)
 
-    includes = [output, aks_dir, aes_dir, tree / '.cache/xnu-work/osfmk', tree / '.cache/xnu-work/libkern']
+    includes = [output, device / 'package', aks_dir, aes_dir, tree / '.cache/xnu-work/osfmk', tree / '.cache/xnu-work/libkern']
     sources = [
         (gen_aks, []),
         (gen_aes, ['-DNATIVE_AES_DARWIN26=1']),
         (device / 'package/AppleKeyStoreHooks.cpp', []),
         (device / 'package/Tb710fuEthernet.cpp', []),
+        (device / 'package/W201dsBattery.cpp', []),
+        (device / 'package/W201dsUsb.cpp', []),
+        (device / 'package/W201dsTouch.cpp', []),
         (device / 'package/Macos27Services.cpp', []),
     ]
     objects = []

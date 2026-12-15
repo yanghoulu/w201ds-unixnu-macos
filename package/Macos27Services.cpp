@@ -18,6 +18,8 @@
 #include <pexpert/device_tree.h>
 #include <pexpert/pexpert.h>
 
+#include "W201dsHwBus.h"
+
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void tb710fu_aks_meta_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 extern "C" void tb710fu_aes_meta_init(void) __asm__("__GLOBAL__sub_I_NativeAES.cpp");
@@ -183,23 +185,22 @@ void installRamNvram(IOService *resources)
 int boardHaltRestart(unsigned int type)
 {
     const bool shuttingDown = (type == kPEHaltCPU);
-    uint64_t x0 = shuttingDown ? 0x84000008ULL : 0x84000009ULL;
-    uint64_t x1 = 0, x2 = 0, x3 = 0;
-    __asm__ volatile("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) :: "memory");
+    if (shuttingDown) {
+        w201ds_pmic_poweroff();
+    } else {
+        w201ds_pmic_reboot();
+    }
     return 0;
 }
 
 void installBoardHaltRestart()
 {
-    DTEntry node = nullptr;
-    const void *method = nullptr;
-    unsigned int size = 0;
-    if (PE_halt_restart || SecureDTLookupEntry(nullptr, "/psci", &node) != kSuccess || !node ||
-        SecureDTGetProperty(node, "method", &method, &size) != kSuccess ||
-        !method || size != sizeof("smc") || memcmp(method, "smc", sizeof("smc")) != 0) {
+    if (!w201ds_adi_init()) {
+        printf("W201DS Services: ADI map failed; PE_halt_restart unchanged\n");
         return;
     }
     PE_halt_restart = boardHaltRestart;
+    printf("W201DS Services: UMP9620 ADI PE_halt_restart installed\n");
 }
 } // namespace
 
@@ -291,6 +292,11 @@ extern "C" void native_tb710fu_services_start(void)
 
     /* GopDisplay (gated by boot-arg tb710fu-gop=1): IOMobileFramebufferLegacy -> 0xB0000000. */
     native_tb710fu_gop_display_start();
+
+    /* Stage 5A-4 hardware peripherals (each independently gated by boot-arg). */
+    w201ds_battery_probe();
+    w201ds_usb_probe();
+    w201ds_touch_probe();
 
     resources->release();
 }
