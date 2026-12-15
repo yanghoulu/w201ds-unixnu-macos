@@ -6,6 +6,7 @@ on:
     paths:
       - 'configs/**'
       - 'patches/**'
+      - 'prebuilt/**'
       - 'scripts/strip-pac-kernel.py'
       - '.github/workflows/build-w201ds-macos.yml'
   workflow_dispatch:
@@ -58,15 +59,11 @@ jobs:
           python3 --version
           xcodebuild -version || true
 
-      - name: Reuse verified UniXNU.efi and DarwinBoot.efi from Stage 4A
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Use verified UniXNU.efi and DarwinBoot.efi from board repo
         run: |
           mkdir -p "$GITHUB_WORKSPACE/efi"
-          gh run download 49477192763 \
-            -R "${{ github.repository }}" \
-            -n w201ds-macos-stage4a \
-            -D "$GITHUB_WORKSPACE/efi"
+          cp "$GITHUB_WORKSPACE/device/prebuilt/UniXNU.efi" "$GITHUB_WORKSPACE/efi/UniXNU.efi"
+          cp "$GITHUB_WORKSPACE/device/prebuilt/DarwinBoot.efi" "$GITHUB_WORKSPACE/efi/DarwinBoot.efi"
           ls -lh "$GITHUB_WORKSPACE/efi/UniXNU.efi" "$GITHUB_WORKSPACE/efi/DarwinBoot.efi"
 
       - name: Configure W201DS macOS 27.3 profile and fetch sources
