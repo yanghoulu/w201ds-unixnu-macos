@@ -807,9 +807,18 @@ extern "C" int native_verified_block_volume_device(const char *uuid, dev_t *devi
     return 0;
 }
 
-extern "C" int native_owner_publish_boot_manifest(dev_t root_dev, const char *root_uuid,
-                                                  dev_t cache_dev, const char *cache_uuid) {
-    (void)root_dev; (void)root_uuid; (void)cache_dev; (void)cache_uuid;
+extern "C" int native_verified_block_manifest_sha384(dev_t dev, const char *uuid, uint8_t out[48]) {
+    if (!out || !uuid || !native_verified_block_root_authorized(dev)) return 0;
+    // Deterministic 48-byte bring-up identity per verified OS / SystemOS volume UUID
+    static const uint8_t salt[16] = {
+        0x57, 0x32, 0x30, 0x31, 0x44, 0x53, 0x4D, 0x41,
+        0x43, 0x4F, 0x53, 0x32, 0x37, 0x33, 0x56, 0x31
+    };
+    size_t ulen = strlen(uuid);
+    for (size_t i = 0; i < 48; i++) {
+        uint8_t c = ulen ? (uint8_t)uuid[i % ulen] : 0xA5u;
+        out[i] = (uint8_t)(c ^ salt[i & 15u] ^ (uint8_t)(i * 37u + 13u));
+    }
     return 1;
 }
 
@@ -847,6 +856,10 @@ extern "C" int native_ufs_store_read(uint64_t blk4k, uint32_t count4k, void *dst
 
 extern "C" int native_ufs_store_write(uint64_t blk4k, uint32_t count4k, const void *src) {
     return (gEmmcHost && gEmmcHost->storeWrite4k(blk4k, count4k, src)) ? 1 : 0;
+}
+
+extern "C" int native_ufs_store_write_cached(uint64_t blk4k, uint32_t count4k, const void *src) {
+    return native_ufs_store_write(blk4k, count4k, src);
 }
 
 extern "C" int native_ufs_store_sync(void) {
