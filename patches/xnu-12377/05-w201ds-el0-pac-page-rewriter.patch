@@ -96,7 +96,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	}
  	if (w201ds_emulate_armv83(state, instr)) {
  		return;
-@@ -2072,6 +2150,15 @@
+@@ -2072,6 +2150,16 @@
  #endif
  
  	codes[1] = fault_addr;
