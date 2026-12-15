@@ -40,18 +40,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/prev"
-          gh run download "${{ inputs.kernel_run_id }}"             -R "${{ github.repository }}"             -n w201ds-macos-stage4a             -D "$GITHUB_WORKSPACE/prev"
+          gh run download "${{ inputs.kernel_run_id }}" \
+            -R "${{ github.repository }}" \
+            -n w201ds-macos-stage4a \
+            -D "$GITHUB_WORKSPACE/prev"
           ls -lh "$GITHUB_WORKSPACE/prev"
 
       - name: Configure and build probed + panic-screen payload.img
         working-directory: UniXNU
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib"
+          curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/main/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h" -o "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
+          ls -lh "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
+
           ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
-          UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0             ./unixnu build payload --os macos-27             --kernel "$GITHUB_WORKSPACE/prev/kernel.macho"             --unique-chip-id 000000000000201d
+          export UNIXNU_XNU_ARCH=arm64e
+          export UNIXNU_IOS_VERSION=27.0
+          ./unixnu build payload --os macos-27 \
+            --uefi "$GITHUB_WORKSPACE/uefi-font" \
+            --kernel "$GITHUB_WORKSPACE/prev/kernel.macho" \
+            --unique-chip-id 000000000000201d
           PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
           ls -lh "$PAYLOAD"
 
-          printf '%s\n'             '@echo -off'             'echo W201DS UniXNU Non-PAC macOS Bootloader'             'for %d in fs0 fs1 fs2 fs3 fs4 fs5'             '  if exist %d:\EFI\UniXNU\UniXNU.efi then'             '    %d:\EFI\UniXNU\UniXNU.efi'             '  endif'             'endfor'             > "$GITHUB_WORKSPACE/startup.nsh"
+          printf '%s\n' \
+            '@echo -off' \
+            'echo W201DS UniXNU Non-PAC macOS Bootloader' \
+            'for %d in fs0 fs1 fs2 fs3 fs4 fs5' \
+            '  if exist %d:\EFI\UniXNU\UniXNU.efi then' \
+            '    %d:\EFI\UniXNU\UniXNU.efi' \
+            '  endif' \
+            'endfor' \
+            > "$GITHUB_WORKSPACE/startup.nsh"
           export MTOOLS_SKIP_CHECK=1
           mmd -i "$PAYLOAD" ::/EFI/BOOT || true
           mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/prev/UniXNU.efi" ::/EFI/UniXNU/UniXNU.efi
