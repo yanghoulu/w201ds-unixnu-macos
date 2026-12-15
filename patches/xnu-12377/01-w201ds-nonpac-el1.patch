@@ -92,7 +92,7 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -668,6 +668,125 @@ sleh_synchronous_sp1(arm_context_t *context, uint64_t esr, vm_offset_t far __unu
+@@ -668,6 +668,16 @@ sleh_synchronous_sp1(arm_context_t *context, uint64_t esr, vm_offset_t far __unu
  	esr_exception_class_t  class = ESR_EC(esr);
  	arm_saved_state_t    * state = &context->ss;
  
@@ -109,7 +109,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	switch (class) {
  	case ESR_EC_UNCATEGORIZED:
  	{
-@@ -1180,6 +1299,117 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr)
+@@ -1180,6 +1299,123 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr)
  	exception_triage(EXC_BREAKPOINT, codes, numcodes);
  }
  
