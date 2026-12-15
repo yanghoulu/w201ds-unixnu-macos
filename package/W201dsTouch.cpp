@@ -250,7 +250,7 @@ void dispatchPointerReport(bool pressed, uint16_t rawX, uint16_t rawY)
     HandleReportFn fn = hidFamilySlot<HandleReportFn>(kSlotHandleReport);
     fn(gHidDevice, mem, 0U /* kIOHIDReportTypeInput */, 0U);
     mem->release();
-    w201ds_touch_stats[5]++;
+    w201ds_touch_stats[5] = w201ds_touch_stats[5] + 1;
 }
 
 // Unisoc SPI PIO full-duplex 8-bit transfer (CS0 active low)

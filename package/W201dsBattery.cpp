@@ -200,13 +200,13 @@ class W201dsBattery : public IOPMPowerSource {
         uint16_t rawV = w201ds_adi_read16(kPmicFguVoltVal);
         uint16_t rawI = w201ds_adi_read16(kPmicFguCurtVal);
         if (rawV == 0xFFFFU || rawV == 0) {
-            w201ds_battery_stats[7]++;
+            w201ds_battery_stats[7] = w201ds_battery_stats[7] + 1;
             return;
         }
 
         int32_t mv = (static_cast<int32_t>(rawV) * 1000) / kFguVol1000mVAdc;
         if (mv < 2800 || mv > 4600) {
-            w201ds_battery_stats[7]++;
+            w201ds_battery_stats[7] = w201ds_battery_stats[7] + 1;
             return;
         }
         int32_t ma = 0;
@@ -288,7 +288,7 @@ class W201dsBattery : public IOPMPowerSource {
         w201ds_battery_stats[2] = mv;
         w201ds_battery_stats[3] = ma;
         w201ds_battery_stats[4] = (extConnected ? 1 : 0) | (isCharging ? 2 : 0) | (fullyCharged ? 4 : 0);
-        w201ds_battery_stats[5]++;
+        w201ds_battery_stats[5] = w201ds_battery_stats[5] + 1;
 
         if (!fPublished) {
             fPublished = true;
