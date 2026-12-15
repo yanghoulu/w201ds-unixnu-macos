@@ -98,7 +98,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  
 +#if defined(W201DS_SOFT_PAC)
 +	if (class == ESR_EC_UNCATEGORIZED) {
-+		extern bool w201ds_emulate_armv83(arm_saved_state_t *st, uint32_t insn);
++		static bool w201ds_emulate_armv83(arm_saved_state_t *st, uint32_t insn);
 +		uint32_t insn = *((uint32_t *)get_saved_state_pc(state));
 +		if (w201ds_emulate_armv83(state, insn)) {
 +			return;
@@ -109,8 +109,10 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	switch (class) {
  	case ESR_EC_UNCATEGORIZED:
  	{
-@@ -1180,6 +1299,123 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr)
- 	exception_triage(EXC_BREAKPOINT, codes, numcodes);
+@@ -1175,20 +1185,146 @@
+ 	if (is_user) {
+ 		thread->machine.el0_synchronous_trap = false;
+ 	}
  }
  
 +#if defined(W201DS_SOFT_PAC)
@@ -166,7 +168,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +	else if (sp_is_31) { ss->sp = val; }
 +}
 +
-+bool
++static bool
 +w201ds_emulate_armv83(arm_saved_state_t *state, uint32_t w)
 +{
 +	if (!is_saved_state64(state)) {
@@ -217,7 +219,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		if (PSR64_IS_KERNEL(ss->cpsr)) {
 +			loaded = *(const volatile uint64_t *)addr;
 +		} else {
-+			if (copyin((user_addr_t)addr, &loaded, sizeof(loaded)) != 0) {
++			if (copyin((user_addr_t)addr, (char *)&loaded, sizeof(loaded)) != 0) {
 +				return false;
 +			}
 +		}
@@ -233,7 +235,14 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  /*
   * Uncategorized exceptions are a catch-all for general execution errors.
   * ARM64_TODO: For now, we assume this is for undefined instruction exceptions.
-@@ -1191,6 +1421,15 @@ handle_uncategorized(arm_saved_state_t *state)
+  */
+ static void
+ handle_uncategorized(arm_saved_state_t *state)
+ {
+ 	exception_type_t           exception = EXC_BAD_INSTRUCTION;
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_UNDEFINED};
+ 	mach_msg_type_number_t     numcodes  = 2;
+ 	uint32_t                   instr     = 0;
  
  	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
  
@@ -247,5 +256,3 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +#endif
 +
  #if CONFIG_DTRACE
- 
- 	if (PSR64_IS_USER64(get_saved_state_cpsr(state))) {
