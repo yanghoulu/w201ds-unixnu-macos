@@ -9,18 +9,6 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	return false;
  }
 +
-+static bool
-+w201ds_el0_rewrite_enabled(void)
-+{
-+	static int cached = -1;
-+	if (cached < 0) {
-+		int v = 1;
-+		PE_parse_boot_argn("el0-pac-rewrite", &v, sizeof(v));
-+		cached = (v != 0) ? 1 : 0;
-+	}
-+	return cached != 0;
-+}
-+
 +static uint32_t
 +w201ds_plain_pac_insn(uint32_t w)
 +{
@@ -55,6 +43,18 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		}
 +	}
 +	return 0;
++}
++
++static bool
++w201ds_el0_rewrite_enabled(void)
++{
++	static int cached = -1;
++	if (cached < 0) {
++		int v = 1;
++		PE_parse_boot_argn("el0-pac-rewrite", &v, sizeof(v));
++		cached = (v != 0) ? 1 : 0;
++	}
++	return cached != 0;
 +}
 +
 +static void
@@ -103,7 +103,8 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +	{
 +		int upid = proc_pid(current_proc());
 +		if (upid == 1) {
-+			printf("W201DS user_abort: pid=%d pc=0x%llx lr=0x%llx far=0x%llx esr=0x%llx fcode=0x%x ftype=0x%x code0=0x%llx\n",
++			printf("W201DS user_abort: pid=%d pc=0x%llx lr=0x%llx far=0x%llx esr=0x%llx fcode=0x%x ftype=0x%x code0=0x%llx
+",
 +			    upid, (unsigned long long)get_saved_state_pc(state),
 +			    (unsigned long long)get_saved_state_lr(state),
 +			    (unsigned long long)fault_addr, (unsigned long long)esr,
