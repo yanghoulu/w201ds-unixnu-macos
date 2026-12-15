@@ -125,8 +125,7 @@ void installRamNvram(IOService *resources)
             nvram->attachToParent(dtRoot, gIODTPlane);
             nvram->setName("options", gIODTPlane);
         }
-        printf("W201DS Services: IODeviceTree:/options restored to IODTNVRAM (%p, replaced=%d)
-",
+        printf("W201DS Services: IODeviceTree:/options restored to IODTNVRAM (%p, replaced=%d)\n",
                nvram, replaced ? 1 : 0);
     }
     if (dtRoot) {
@@ -159,12 +158,10 @@ void installRamNvram(IOService *resources)
             if (ctrl->attach(resources) && ctrl->start(resources)) {
                 ctrl->registerService();
                 nvram->registerNVRAMController(ctrl);
-                printf("W201DS Services: RAM NVRAM controller registered (%zu bytes, proxy=%zu)
-",
+                printf("W201DS Services: RAM NVRAM controller registered (%zu bytes, proxy=%zu)\n",
                        bankSize, proxyLen);
             } else {
-                printf("W201DS Services: RAM NVRAM controller attach/start failed
-");
+                printf("W201DS Services: RAM NVRAM controller attach/start failed\n");
             }
         }
         if (ctrl) {
@@ -226,8 +223,7 @@ extern "C" void native_tb710fu_services_start(void)
         aesName->release();
     }
     uint32_t aesSize = aesMeta ? aesMeta->getClassSize() : 0u;
-    printf("W201DS Services: IOAESAccelerator load=%x meta=%p size=0x%x
-",
+    printf("W201DS Services: IOAESAccelerator load=%x meta=%p size=0x%x\n",
            aesLoad, aesMeta, aesSize);
     bool aesParentOk = (aesMeta != nullptr && aesSize == 0x120u);
     if (aesParentOk) {
@@ -236,8 +232,7 @@ extern "C" void native_tb710fu_services_start(void)
 
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) {
-        printf("W201DS Services: preModLoad failed
-");
+        printf("W201DS Services: preModLoad failed\n");
         return;
     }
     tb710fu_aks_meta_init();
@@ -246,8 +241,7 @@ extern "C" void native_tb710fu_services_start(void)
     }
     OSReturn status = OSMetaClass::postModLoad(handle);
     if (status != kOSReturnSuccess) {
-        printf("W201DS Services: postModLoad failed %x
-", status);
+        printf("W201DS Services: postModLoad failed %x\n", status);
         return;
     }
 
@@ -257,8 +251,7 @@ extern "C" void native_tb710fu_services_start(void)
         matching->release();
     }
     if (!resources) {
-        printf("W201DS Services: IOResources unavailable
-");
+        printf("W201DS Services: IOResources unavailable\n");
         return;
     }
 
@@ -272,24 +265,20 @@ extern "C" void native_tb710fu_services_start(void)
                              "contextstored,ContextStoreAgen,linkd,securityd,trustd,airportd,"
                              "bluetoothd,wifip2pd,audiomxd,pboard,LockScreen");
         }
-        printf("W201DS Services: AppleKeyStore %s
-", step ? step : "started");
+        printf("W201DS Services: AppleKeyStore %s\n", step ? step : "started");
     } else {
-        printf("W201DS Services: AppleKeyStore alloc failed
-");
+        printf("W201DS Services: AppleKeyStore alloc failed\n");
     }
 
     if (aesParentOk) {
         if (IOService *aes = native_aes_allocate()) {
             const char *step = !aes->init() ? "init" : !aes->attach(resources) ? "attach" :
                                !aes->start(resources) ? "start" : nullptr;
-            printf("W201DS Services: SoftwareAES %s kat=%u reg=%u iface=%u
-",
+            printf("W201DS Services: SoftwareAES %s kat=%u reg=%u iface=%u\n",
                    step ? step : "started",
                    native_aes_kat_status, native_aes_registered, native_aes_interface_status);
         } else {
-            printf("W201DS Services: SoftwareAES alloc failed
-");
+            printf("W201DS Services: SoftwareAES alloc failed\n");
         }
     }
 
