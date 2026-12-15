@@ -20,6 +20,8 @@ archives = [
   "component:ArmCpu",
   "build-libpthread-kernel.py",
   "build-w201ds-storage.py",
+  "build-w201ds-macos27-services.py",
+  "build-w201ds-gop-display.py",
 ]
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
 patch_series = [
@@ -52,9 +54,16 @@ kernel_args = [
   "-no_slto_panic",
   "use_contiguous_hint=0",
   "kt_fixed_zones=120",
+  "vm_compression_limit=1572864",
+  "kc-segment-release=0",
+  "cs-lazy=1",
+  "kern.maxvnodes=65536",
   "acm_fastsim=1",
   "no-lc=1",
   "disable-watchdogd=1",
+  "apfs-boot-shim=1",
+  "aks=1",
+  "aks-sls=3",
   "w201ds-emmc=1",
   "data-persist=2",
   "vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd",
@@ -62,9 +71,6 @@ kernel_args = [
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
-
-[adt.chosen.bytes]
-boot-manifest-hash = "7dd8254dec5f94acb1dd44c1f70eee8ee89ac7d308cd9a8c21e695f83d2123c10bd3ed8ba439377306e67ecabe4f6499"
 
 [adt.product.string]
 artwork-display-gamut = "sRGB"
@@ -75,5 +81,5 @@ partially-occluded-display = 0
 
 [payload.adt]
 chip_id = "0x6050"
-owned_memory_size = "0x100000000"
+owned_memory_size = "0x160000000"
 packed_data_ramdisk = true

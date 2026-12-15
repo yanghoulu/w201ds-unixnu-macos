@@ -1,0 +1,30 @@
+Hook W201DS macOS 27 OS services (AppleKeyStore, SoftwareAES, RamNVRAM, en0, GopDisplay)
+right after native_source_storage_start() and BootWatchdogPolicy right after boot shims.
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -798,6 +798,10 @@
+ 	extern void native_source_storage_start(void);
+ 	native_source_storage_start();
+ #endif
++#if defined(XNU_W201DS_MACOS27_SERVICES) && XNU_W201DS_MACOS27_SERVICES
++	extern void native_tb710fu_services_start(void);
++	native_tb710fu_services_start();
++#endif
+ #if DEVELOPMENT || DEBUG
+ 	native_apfs_load_probe();
+ 	native_mobile_graphics_load_probe();
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9732,6 +9732,10 @@ native_owner_macos_data_prepare(proc_t p, user_addr_t scratch)
+ 	if (!error) native_owner_macos_addon_sbin(p, scratch);
+ 	if (!error) native_owner_macos_boot_shims(p, scratch);
+ 	if (!error) native_gpu_addon_release();
++#if defined(XNU_W201DS_MACOS27_SERVICES) && XNU_W201DS_MACOS27_SERVICES
++	extern int native_boot_watchdog_policy_apply(proc_t, user_addr_t);
++	if (!error) (void)native_boot_watchdog_policy_apply(p, scratch);
++#endif
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;

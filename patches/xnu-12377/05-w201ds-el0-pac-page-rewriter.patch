@@ -1,14 +1,25 @@
 ZTE W201DS (ARMv8.2-A without FEAT_PAuth):
-Add on-fault EL0 4 KiB code-page PAC rewriter so Apple arm64e userspace
-binaries (launchd, dyld, dyld_shared_cache_arm64e) rewrite each 4 KiB page
-to plain ARMv8.2 instructions on its first PAC trap and execute at native
-hardware speed thereafter.
+Add on-fault EL0 4 KiB code-page PAC rewriter (gated by el0-pac-rewrite=0/1,
+default 1) plus PID 1 handle_user_abort diagnostic logging so any fatal EL0
+SIGBUS/SIGSEGV prints exact pc, lr, far, esr, and vm_fault code.
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -884,5 +884,69 @@
+@@ -884,5 +884,81 @@
  	return false;
  }
++
++static bool
++w201ds_el0_rewrite_enabled(void)
++{
++	static int cached = -1;
++	if (cached < 0) {
++		int v = 1;
++		PE_parse_boot_argn("el0-pac-rewrite", &v, sizeof(v));
++		cached = (v != 0) ? 1 : 0;
++	}
++	return cached != 0;
++}
 +
 +static uint32_t
 +w201ds_plain_pac_insn(uint32_t w)
@@ -76,12 +87,29 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  #endif /* W201DS_SOFT_PAC */
  
  void
-@@ -1324,6 +1388,8 @@
+@@ -1324,6 +1400,8 @@
  #if defined(W201DS_SOFT_PAC)
  	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
  		instr = *((uint32_t *)get_saved_state_pc(state));
-+	} else if (w201ds_plain_pac_insn(instr) != 0) {
++	} else if (w201ds_el0_rewrite_enabled() && w201ds_plain_pac_insn(instr) != 0) {
 +		w201ds_el0_strip_pac_page(get_saved_state_pc(state));
  	}
  	if (w201ds_emulate_armv83(state, instr)) {
  		return;
+@@ -2072,6 +2150,15 @@
+ #endif
+ 
+ 	codes[1] = fault_addr;
++	{
++		int upid = proc_pid(current_proc());
++		if (upid == 1) {
++			printf("W201DS user_abort: pid=%d pc=0x%llx lr=0x%llx far=0x%llx esr=0x%llx fcode=0x%x ftype=0x%x code0=0x%llx\n",
++			    upid, (unsigned long long)get_saved_state_pc(state),
++			    (unsigned long long)get_saved_state_lr(state),
++			    (unsigned long long)fault_addr, (unsigned long long)esr,
++			    (unsigned)fault_code, (unsigned)fault_type, (unsigned long long)codes[0]);
++		}
++	}
+ #if __has_feature(ptrauth_calls)
+ 	bool is_data_abort = (ESR_EC(esr) == ESR_EC_DABORT_EL0);
+ 	if (user_fault_matches_pac_error_code(fault_addr, get_saved_state_pc(state), is_data_abort)) {

@@ -330,7 +330,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  static uint32_t
  w201ds_plain_pac_insn(uint32_t w)
  {
-+	if ((w & 0xffe0fc00U) == 0x9ac03000U) {
++	if ((w & 0xffe0fc00U) == 0x9ac03000U && ((w >> 16) & 31U) != 31U) {
 +		return 0xca000000U | (w & 0x001f03ffU);
 +	}
  	if (w == 0xd65f0bffU || w == 0xd65f0fffU) {

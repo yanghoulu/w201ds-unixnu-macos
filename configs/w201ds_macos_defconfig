@@ -3,8 +3,8 @@ CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_ARMVIRT_PLATFORM=n
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/w201ds-storage/libW201dsStorage.a"
-CONFIG_XNU_EXTRA_CFLAGS="-DXNU_W201DS_STORAGE=1"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/w201ds-storage/libW201dsStorage.a -Wl,-force_load,{tree}/build/w201ds-macos27-services/libW201dsMacos27Services.a -Wl,-force_load,{tree}/build/w201ds-gop-display/libW201dsGopDisplay.a"
+CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_W201DS_STORAGE=1 -DXNU_W201DS_MACOS27_SERVICES=1"
 
 CONFIG_XNU_SOURCE_STORAGE=y
 CONFIG_XNU_NATIVE_UFS=n

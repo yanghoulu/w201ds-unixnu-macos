@@ -1,0 +1,108 @@
+Subject: [PATCH] tb710fu: report /System/Volumes/Data capacity for root / vfs_getattr
+
+Forward capacity/inode counters in vfs_getattr() from /System/Volumes/Data
+when querying root / so statfs(/), NSFileManager, and NSURLVolumeAvailableCapacityKey
+report the Data volume free space instead of the 2.7 GiB read-only SystemCryptex.
+
+diff --git a/bsd/vfs/kpi_vfs.c b/bsd/vfs/kpi_vfs.c
+index 0c55511..8c4cad8 100644
+--- a/bsd/vfs/kpi_vfs.c
++++ b/bsd/vfs/kpi_vfs.c
+@@ -759,6 +759,12 @@ vfs_getattr(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx)
+ 		}
+ 	}
+ 
++#if XNU_TARGET_OS_OSX
++	{
++		extern void native_root_data_space(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx);
++		native_root_data_space(mp, vfa, ctx);
++	}
++#endif
+ 	return 0;
+ }
+ 
+diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+index 77a16c1..c680e9d 100644
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
+@@ -7643,6 +7643,80 @@ vfs_update_vfsstat(mount_t mp, vfs_context_t ctx, __unused int eventtype)
+ 	return 0;
+ }
+ 
++#if XNU_TARGET_OS_OSX
++void
++native_root_data_space(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx)
++{
++	mount_t data_mp = NULL;
++	mount_t dmp;
++	struct vfs_attr dva;
++
++	if (mp == NULL || vfa == NULL ||
++	    mp->mnt_vfsstat.f_mntonname[0] != '/' || mp->mnt_vfsstat.f_mntonname[1] != '\0') {
++		return;
++	}
++	if (!VFSATTR_IS_ACTIVE(vfa, f_blocks) && !VFSATTR_IS_ACTIVE(vfa, f_bfree) &&
++	    !VFSATTR_IS_ACTIVE(vfa, f_bavail) && !VFSATTR_IS_ACTIVE(vfa, f_bused) &&
++	    !VFSATTR_IS_ACTIVE(vfa, f_files) && !VFSATTR_IS_ACTIVE(vfa, f_ffree)) {
++		return;
++	}
++
++	mount_list_lock();
++	TAILQ_FOREACH(dmp, &mountlist, mnt_list) {
++		if (dmp != mp && !(dmp->mnt_kern_flag & MNTK_UNMOUNT) &&
++		    strcmp(dmp->mnt_vfsstat.f_mntonname, "/System/Volumes/Data") == 0) {
++			if (mount_iterref(dmp, 1) == 0) {
++				data_mp = dmp;
++			}
++			break;
++		}
++	}
++	mount_list_unlock();
++
++	if (data_mp == NULL) {
++		return;
++	}
++	if (vfs_busy(data_mp, LK_NOWAIT) != 0) {
++		mount_iterdrop(data_mp);
++		return;
++	}
++	mount_iterdrop(data_mp);
++
++	VFSATTR_INIT(&dva);
++	VFSATTR_WANTED(&dva, f_bsize);
++	VFSATTR_WANTED(&dva, f_blocks);
++	VFSATTR_WANTED(&dva, f_bfree);
++	VFSATTR_WANTED(&dva, f_bavail);
++	VFSATTR_WANTED(&dva, f_bused);
++	VFSATTR_WANTED(&dva, f_files);
++	VFSATTR_WANTED(&dva, f_ffree);
++	if (VFS_GETATTR(data_mp, &dva, ctx) == 0) {
++		if (VFSATTR_IS_ACTIVE(vfa, f_bsize) && VFSATTR_IS_SUPPORTED(&dva, f_bsize) && dva.f_bsize > 0) {
++			VFSATTR_RETURN(vfa, f_bsize, dva.f_bsize);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_blocks) && VFSATTR_IS_SUPPORTED(&dva, f_blocks)) {
++			VFSATTR_RETURN(vfa, f_blocks, dva.f_blocks);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_bfree) && VFSATTR_IS_SUPPORTED(&dva, f_bfree)) {
++			VFSATTR_RETURN(vfa, f_bfree, dva.f_bfree);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_bavail) && VFSATTR_IS_SUPPORTED(&dva, f_bavail)) {
++			VFSATTR_RETURN(vfa, f_bavail, dva.f_bavail);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_bused) && VFSATTR_IS_SUPPORTED(&dva, f_bused)) {
++			VFSATTR_RETURN(vfa, f_bused, dva.f_bused);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_files) && VFSATTR_IS_SUPPORTED(&dva, f_files)) {
++			VFSATTR_RETURN(vfa, f_files, dva.f_files);
++		}
++		if (VFSATTR_IS_ACTIVE(vfa, f_ffree) && VFSATTR_IS_SUPPORTED(&dva, f_ffree)) {
++			VFSATTR_RETURN(vfa, f_ffree, dva.f_ffree);
++		}
++	}
++	vfs_unbusy(data_mp);
++}
++#endif /* XNU_TARGET_OS_OSX */
++
+ int
+ mount_list_add(mount_t mp)
+ {
