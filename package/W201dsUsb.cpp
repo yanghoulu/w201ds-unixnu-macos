@@ -401,7 +401,8 @@ void usbWorker(void *, wait_result_t)
     // 5. Create USB Host Nub (0x25100000..0x25108000, GIC SPI 0x8e = INTID 174)
     W201dsUsbHostNub *nub = OSTypeAlloc(W201dsUsbHostNub);
     IODeviceMemory *range = IODeviceMemory::withRange(kDwc3PhysBase, kDwc3XhciSize);
-    OSArray *ranges = range ? OSArray::withObjects(reinterpret_cast<const OSObject **>(&range), 1) : nullptr;
+    const OSObject *rangeObj = range;
+    OSArray *ranges = rangeObj ? OSArray::withObjects(&rangeObj, 1) : nullptr;
     uint32_t busZero = 0;
     OSData *busNum = OSData::withBytes(&busZero, sizeof(busZero));
 
