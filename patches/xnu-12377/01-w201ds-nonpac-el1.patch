@@ -105,8 +105,8 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +}
 +
 +#if !defined(XNU_OWNER_ROOT_AUDIT) || !XNU_OWNER_ROOT_AUDIT
-+volatile int native_owner_root_accepted = 0;
-+volatile int32_t native_owner_root_mount_device = -1;
++__attribute__((weak)) volatile int native_owner_root_accepted = 0;
++__attribute__((weak)) volatile int32_t native_owner_root_mount_device = -1;
 +#endif
 +
 +static inline uint64_t
