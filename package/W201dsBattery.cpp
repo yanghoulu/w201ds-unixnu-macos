@@ -168,6 +168,8 @@ int32_t ocvToPercent(int32_t mv)
     return 50;
 }
 
+} // namespace
+
 class W201dsBattery : public IOPMPowerSource {
     OSDeclareDefaultStructors(W201dsBattery)
 
@@ -352,6 +354,8 @@ public:
 };
 
 OSDefineMetaClassAndStructors(W201dsBattery, IOPMPowerSource)
+
+namespace {
 
 void batteryWorker(void *, wait_result_t)
 {

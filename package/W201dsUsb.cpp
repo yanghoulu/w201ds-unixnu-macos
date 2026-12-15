@@ -76,9 +76,11 @@ const OSMetaClass *findMetaClass(const char *name)
     return meta;
 }
 
+} // namespace
+
 class W201dsUsbHostNub;
-W201dsUsbHostNub *volatile gActiveNub = nullptr;
-bool gIrqAttached = false;
+static W201dsUsbHostNub *volatile gActiveNub = nullptr;
+static bool gIrqAttached = false;
 
 class W201dsUsbHostNub : public IOService {
     OSDeclareDefaultStructors(W201dsUsbHostNub)
@@ -183,6 +185,8 @@ public:
 };
 
 OSDefineMetaClassAndStructors(W201dsUsbHostNub, IOService)
+
+namespace {
 
 struct W201dsXhciObj {
     uint8_t familyStorage[W201DS_XHCI_INSTANCE_SIZE];
