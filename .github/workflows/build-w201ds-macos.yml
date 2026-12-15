@@ -42,8 +42,14 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja unifdef llvm mtools dtc
+          brew install cmake ninja unifdef llvm lld mtools dtc
+          mkdir -p "$GITHUB_WORKSPACE/clang-bin"
+          ln -sf /opt/homebrew/opt/llvm/bin/* "$GITHUB_WORKSPACE/clang-bin/"
+          ln -sf /opt/homebrew/opt/lld/bin/* "$GITHUB_WORKSPACE/clang-bin/"
+          echo "$GITHUB_WORKSPACE/clang-bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/lld/bin" >> "$GITHUB_PATH"
+          which clang lld-link
           python3 --version
           xcodebuild -version || true
 
@@ -57,8 +63,8 @@ jobs:
       - name: Build UniXNU.efi and DarwinBoot.efi
         working-directory: UniXNU
         run: |
-          export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
-          export CLANG_BIN="/opt/homebrew/opt/llvm/bin/"
+          export PATH="$GITHUB_WORKSPACE/clang-bin:/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
+          export CLANG_BIN="$GITHUB_WORKSPACE/clang-bin/"
           if [ ! -f package/Mu_Basecore/MdePkg/MdePkg.dec ]; then
             git clone --depth 1 --branch release/202608 https://github.com/microsoft/mu_basecore.git package/Mu_Basecore
           fi
