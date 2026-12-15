@@ -42,6 +42,10 @@ loader = "payload"
 title = "W201DS macOS 27"
 dram_size = "0x200000000"
 panic_screen = true
+entry_probe_reset_delay = 3
+entry_probe_reset_after = "_PE_init_platform"
+entry_probe_reset_in = "_arm_init"
+entry_probe_reset_occurrence = 1
 timeout = 2
 kernel_args = [
   "-v",
