@@ -51,7 +51,7 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja unifdef llvm lld mtools dtc blacktop/tap/ipsw
+          brew install cmake ninja unifdef llvm lld mtools dtc
           mkdir -p "$GITHUB_WORKSPACE/clang-bin"
           ln -sf /opt/homebrew/opt/llvm/bin/* "$GITHUB_WORKSPACE/clang-bin/"
           ln -sf /opt/homebrew/opt/lld/bin/* "$GITHUB_WORKSPACE/clang-bin/"
@@ -93,15 +93,12 @@ jobs:
           cat "$GITHUB_WORKSPACE/strip-pac-report.txt"
           UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 python3 scripts/seal-source-crypto-kernel.py "$KERNEL"
 
-      - name: Prepare merged 3-module TrustCache bundle and 82 GiB macOS Data APFS seed
+      - name: Prepare placeholder TrustCache and Data seed for ADT generation (real assets packed locally)
         working-directory: UniXNU
         run: |
-          python3 "$GITHUB_WORKSPACE/device/scripts/make-w201ds-stage5a2-inputs.py" \
-            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
-            --device "$GITHUB_WORKSPACE/device" \
-            --out-dir "$GITHUB_WORKSPACE/stage5a2-inputs" \
-            --data-gib 82 \
-            --volume-uuid A7B710F0-8650-4D27-9A01-26C5035F0001
+          mkdir -p "$GITHUB_WORKSPACE/stage5a2-inputs"
+          dd if=/dev/zero of="$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" bs=4096 count=1
+          dd if=/dev/zero of="$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" bs=4096 count=1
           ls -lh "$GITHUB_WORKSPACE/stage5a2-inputs"
 
       - name: Build FAT32 payload.img with panic_screen, TrustCache bundle, Data seed, and EFI loader

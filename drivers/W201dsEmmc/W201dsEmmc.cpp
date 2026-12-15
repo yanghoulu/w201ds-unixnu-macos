@@ -25,10 +25,15 @@
 #include <sys/types.h>
 
 extern "C" int printf(const char *fmt, ...);
+extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
 
 namespace W201dsLayout {
 static constexpr uint64_t kEmmcBase      = 0x22200000ULL;
 static constexpr uint64_t kEmmcLen       = 0x400ULL;
+// Dedicated 128 KiB DMA scratch window in W201DS Pool B p1 (0xD2000000..0xF0000000),
+// strictly below 4 GiB (XNU owns Pool C 0x100000000..0x200000000 above 4 GiB!).
+static constexpr uint64_t kDmaPoolPhys   = 0xE8000000ULL;
+static constexpr uint64_t kDmaPoolSize   = 0x00020000ULL; // 128 KiB
 
 // #78 unixnu GPT partition: LBA 0x09417000..0x1D416FFF (160.00 GiB exact)
 static constexpr uint64_t kUnixnuBase    = 0x09417000ULL;
@@ -93,14 +98,12 @@ class W201dsEmmc : public IOBlockStorageDevice {
     IOMemoryDescriptor *regMd = nullptr;
     IOMemoryMap *regMap = nullptr;
 
-    IOBufferMemoryDescriptor *dmaBmd = nullptr;
     uint32_t *dmaD = nullptr;
     uint8_t *dmaD8 = nullptr;
     uint64_t dmaPhys = 0;
     uint8_t *winD8 = nullptr;
     uint32_t winPhys = 0;
 
-    IOBufferMemoryDescriptor *bigBmd = nullptr;
     uint8_t *bigV = nullptr;
     uint32_t bigPhys = 0;
 
@@ -686,31 +689,25 @@ bool W201dsEmmc::start(IOService *provider) {
     if (!regMap) { regMd->release(); regMd = nullptr; return false; }
     regs = (volatile uint32_t *)regMap->getVirtualAddress();
 
-    // Physically contiguous DMA buffers strictly below 4 GiB (W201DS has 8 GB RAM!)
-    dmaBmd = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-        kernel_task,
-        (IOOptionBits)kIODirectionInOut | (IOOptionBits)kIOMemoryPhysicallyContiguous,
-        8192, 0xFFFFE000ULL);
-    if (!dmaBmd) { printf("W201dsEmmc: dmaBmd alloc failed\n"); return false; }
-    dmaBmd->prepare();
-    dmaD = (uint32_t *)dmaBmd->getBytesNoCopy();
-    dmaD8 = (uint8_t *)dmaD;
-    dmaPhys = dmaBmd->getPhysicalAddress();
-    winD8 = dmaD8 + 4096;
-    winPhys = (uint32_t)(dmaPhys + 4096);
-    ioLock = IOLockAlloc();
-    printf("W201dsEmmc: regs=%p dmaPhys=0x%08llx\n", (void *)regs, (unsigned long long)dmaPhys);
-
-    bigBmd = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-        kernel_task,
-        (IOOptionBits)kIODirectionInOut | (IOOptionBits)kIOMemoryPhysicallyContiguous,
-        65536, 0xFFFF0000ULL);
-    if (bigBmd) {
-        bigBmd->prepare();
-        bigV = (uint8_t *)bigBmd->getBytesNoCopy();
-        bigPhys = (uint32_t)bigBmd->getPhysicalAddress();
-        printf("W201dsEmmc: bigPhys=0x%08x\n", bigPhys);
+    // Map dedicated 128 KiB Normal-NC (write-combining) DMA scratch in Pool B p1 (< 4 GiB).
+    // XNU's managed DRAM is in Pool C (0x100000000..0x200000000), so IOBufferMemoryDescriptor
+    // with a 32-bit mask returns nullptr; Pool B 0xE8000000 is verified normal RAM below 4 GiB!
+    vm_offset_t dmaVa = ml_io_map_wcomb(W201dsLayout::kDmaPoolPhys, W201dsLayout::kDmaPoolSize);
+    if (!dmaVa) {
+        printf("W201dsEmmc: ml_io_map_wcomb(0x%llx) failed\n",
+               (unsigned long long)W201dsLayout::kDmaPoolPhys);
+        return false;
     }
+    dmaD = (uint32_t *)dmaVa;
+    dmaD8 = (uint8_t *)dmaVa;
+    dmaPhys = W201dsLayout::kDmaPoolPhys;
+    winD8 = dmaD8 + 0x1000;
+    winPhys = (uint32_t)(W201dsLayout::kDmaPoolPhys + 0x1000);
+    bigV = dmaD8 + 0x10000;
+    bigPhys = (uint32_t)(W201dsLayout::kDmaPoolPhys + 0x10000);
+    ioLock = IOLockAlloc();
+    printf("W201dsEmmc: regs=%p dmaVa=%p dmaPhys=0x%08llx bigPhys=0x%08x\n",
+           (void *)regs, (void *)dmaVa, (unsigned long long)dmaPhys, bigPhys);
 
     cardUp = identifyCard();
     if (!cardUp) {
