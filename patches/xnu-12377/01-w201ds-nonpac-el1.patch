@@ -1,0 +1,251 @@
+ZTE W201DS (Unisoc T760 / UMS9620-AB, ARMv8.2-A without FEAT_PAuth):
+Run an arm64e-ABI macOS XNU kernel on a non-PAC ARMv8.2 CPU by:
+1. Defining W201DS_SOFT_PAC under __arm64e__ while retaining arm64e struct/vtable ABI.
+2. Suppressing all EL1 hardware PAC key MSR writes (PAC_INIT_KEY_STATE -> NOP).
+3. Keeping SCTLR_EL1 EnIA/EnIB/EnDA/EnDB = 0 (SCTLR_PAC_KEYS_DEFAULT = 0) and
+   disabling EL0/EL1 SCTLR PAC-bit toggling in locore.s.
+4. Returning 0 from ml_default_jop_pid() so pagers do not sign pointers.
+5. Matching UMS9620 Affinity1 core IDs (0x0..0x700) in start.s.
+6. Emulating PACGA (SipHash-2-4) and any stray non-HINT PAC instructions in
+   sleh.c ESR_EC_UNCATEGORIZED traps (static 1-to-1 instruction stripping handles
+   all pre-linked __TEXT_EXEC PAC instructions offline).
+diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -24,6 +24,7 @@
+ #if defined(__arm64e__)
+ #define HAS_APPLE_PAC             1
+ #define HAS_NATIVE_PAC            1
++#define W201DS_SOFT_PAC           1
+ #endif
+ 
+ #ifndef ASSEMBLER
+diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
+--- a/osfmk/arm64/pac_asm.h
++++ b/osfmk/arm64/pac_asm.h
+@@ -150,7 +150,7 @@
+  *   tmp2 - scratch register
+  */
+ .macro PAC_INIT_KEY_STATE	tmp, tmp2
+-#if HAS_NATIVE_PAC
++#if HAS_NATIVE_PAC && !defined(W201DS_SOFT_PAC)
+ 	/*
+ 	 * ARMv8.3 keys are shared by EL0 and EL1. The kernel and every process
+ 	 * use one key set per boot. The first CPU through here derives it from
+diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -730,7 +730,7 @@
+ #define SCTLR_EOS_DEFAULT         (SCTLR_EOS)
+ #endif
+ 
+-#if   HAS_APPLE_PAC
++#if   HAS_APPLE_PAC && !defined(W201DS_SOFT_PAC)
+ #define SCTLR_PAC_KEYS_DEFAULT  SCTLR_PAC_KEYS_ENABLED
+ #else /* !HAS_APPLE_PAC */
+ #define SCTLR_PAC_KEYS_DEFAULT  0
+diff --git a/osfmk/arm64/locore.s b/osfmk/arm64/locore.s
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -907,7 +907,7 @@ el1_sp1_serror_vector_long:
+ 
+ .macro EL0_64_VECTOR guest_label
+ 	stp		x0, x1, [sp, #-16]!					// Save x0 and x1 to the exception stack
+-#if HAS_NATIVE_PAC
++#if HAS_NATIVE_PAC && !defined(W201DS_SOFT_PAC)
+ 	/*
+ 	 * An arm64 (non-arm64e) thread runs with the PAC keys off at EL0, and
+ 	 * SCTLR_EL1 controls EL1 as well. Turn them back on before the first
+@@ -2069,7 +2069,7 @@ Lno_gcr_mask_el0_reset:
+ #endif  /* defined(ERET_IS_NOT_CONTEXT_SYNCHRONIZING) && !__ARM_KERNEL_PROTECT__ */
+ 	strb	wzr, [x1, CPU_SYNC_ON_CSWITCH]
+ 
+-#if HAS_NATIVE_PAC
++#if HAS_NATIVE_PAC && !defined(W201DS_SOFT_PAC)
+ 	/*
+ 	 * An arm64 (non-arm64e) thread returns to EL0 with all PAC keys off: it
+ 	 * signs nothing, and arm64e libraries authenticate its return addresses
+diff --git a/osfmk/arm/machine_routines_apple.c b/osfmk/arm/machine_routines_apple.c
+--- a/osfmk/arm/machine_routines_apple.c
++++ b/osfmk/arm/machine_routines_apple.c
+@@ -249,7 +249,7 @@ ml_default_jop_pid(void)
+ #if HAS_PARAVIRTUALIZED_PAC
+ 	vmapple_pac_get_default_keys();
+ 	return vmapple_default_jop_pid;
+-#elif HAS_NATIVE_PAC
++#elif HAS_NATIVE_PAC && !defined(W201DS_SOFT_PAC)
+ 	/*
+ 	 * Every process signs with the one architectural key set, so this value
+ 	 * selects no key. It must not be 0: the shared region and dyld pagers
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -143,7 +143,7 @@ Lskip_cpu_reset_handler:
+ 	adrp	x19, EXT(ResetHandlerData)@page			// Get address of the reset handler data
+ 	add		x19, x19, EXT(ResetHandlerData)@pageoff
+ 	mrs		x15, MPIDR_EL1						// Load MPIDR to get CPU number
+-#if HAS_CLUSTER
++#if HAS_CLUSTER || defined(BCM2837)
+ 	and		x0, x15, #0xFFFF					// CPU number in Affinity0, cluster ID in Affinity1
+ #else
+ 	and		x0, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -668,6 +668,125 @@ sleh_synchronous_sp1(arm_context_t *context, uint64_t esr, vm_offset_t far __unu
+ 	esr_exception_class_t  class = ESR_EC(esr);
+ 	arm_saved_state_t    * state = &context->ss;
+ 
++#if defined(W201DS_SOFT_PAC)
++	if (class == ESR_EC_UNCATEGORIZED) {
++		extern bool w201ds_emulate_armv83(arm_saved_state_t *st, uint32_t insn);
++		uint32_t insn = *((uint32_t *)get_saved_state_pc(state));
++		if (w201ds_emulate_armv83(state, insn)) {
++			return;
++		}
++	}
++#endif
++
+ 	switch (class) {
+ 	case ESR_EC_UNCATEGORIZED:
+ 	{
+@@ -1180,6 +1299,117 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr)
+ 	exception_triage(EXC_BREAKPOINT, codes, numcodes);
+ }
+ 
++#if defined(W201DS_SOFT_PAC)
++static inline uint64_t
++w201ds_rotl64(uint64_t v, unsigned n)
++{
++	return (v << n) | (v >> (64 - n));
++}
++
++static uint64_t
++w201ds_siphash_pacga(uint64_t ptr, uint64_t mod)
++{
++	uint64_t v0 = 0x736f6d6570736575ULL ^ 0x5732303144535041ULL;
++	uint64_t v1 = 0x646f72616e646f6dULL ^ 0x4347414b45593031ULL;
++	uint64_t v2 = 0x6c7967656e657261ULL ^ 0x5732303144535041ULL;
++	uint64_t v3 = 0x7465646279746573ULL ^ 0x4347414b45593031ULL;
++	uint64_t words[3] = { ptr, mod, 16ULL << 56 };
++	for (unsigned i = 0; i < 3; i++) {
++		v3 ^= words[i];
++		for (unsigned r = 0; r < 2; r++) {
++			v0 += v1; v1 = w201ds_rotl64(v1, 13) ^ v0; v0 = w201ds_rotl64(v0, 32);
++			v2 += v3; v3 = w201ds_rotl64(v3, 16) ^ v2;
++			v0 += v3; v3 = w201ds_rotl64(v3, 21) ^ v0;
++			v2 += v1; v1 = w201ds_rotl64(v1, 17) ^ v2; v2 = w201ds_rotl64(v2, 32);
++		}
++		v0 ^= words[i];
++	}
++	v2 ^= 0xffULL;
++	for (unsigned r = 0; r < 4; r++) {
++		v0 += v1; v1 = w201ds_rotl64(v1, 13) ^ v0; v0 = w201ds_rotl64(v0, 32);
++		v2 += v3; v3 = w201ds_rotl64(v3, 16) ^ v2;
++		v0 += v3; v3 = w201ds_rotl64(v3, 21) ^ v0;
++		v2 += v1; v1 = w201ds_rotl64(v1, 17) ^ v2; v2 = w201ds_rotl64(v2, 32);
++	}
++	return (v0 ^ v1 ^ v2 ^ v3) & 0xffffffff00000000ULL;
++}
++
++static inline uint64_t
++w201ds_get_reg(const arm_saved_state64_t *ss, unsigned r, bool sp_is_31)
++{
++	if (r < 29) { return ss->x[r]; }
++	if (r == 29) { return ss->fp; }
++	if (r == 30) { return ss->lr; }
++	return sp_is_31 ? ss->sp : 0ULL;
++}
++
++static inline void
++w201ds_set_reg(arm_saved_state64_t *ss, unsigned r, uint64_t val, bool sp_is_31)
++{
++	if (r < 29) { ss->x[r] = val; }
++	else if (r == 29) { ss->fp = val; }
++	else if (r == 30) { ss->lr = val; }
++	else if (sp_is_31) { ss->sp = val; }
++}
++
++bool
++w201ds_emulate_armv83(arm_saved_state_t *state, uint32_t w)
++{
++	if (!is_saved_state64(state)) {
++		return false;
++	}
++	arm_saved_state64_t *ss = saved_state64(state);
++	uint64_t pc = ss->pc;
++
++	/* PACGA Xd, Xn, Xm|SP: 1001 1010 110 Rm[4:0] 0011 00 Rn[4:0] Rd[4:0] */
++	if ((w & 0xffe0fc00U) == 0x9ac03000U) {
++		unsigned rm = (w >> 16) & 31U;
++		unsigned rn = (w >> 5) & 31U;
++		unsigned rd = w & 31U;
++		uint64_t val = w201ds_siphash_pacga(w201ds_get_reg(ss, rn, false), w201ds_get_reg(ss, rm, true));
++		w201ds_set_reg(ss, rd, val, false);
++		ss->pc = pc + 4;
++		return true;
++	}
++	/* RETAA / RETAB -> RET */
++	if (w == 0xd65f0bffU || w == 0xd65f0fffU) {
++		ss->pc = ss->lr;
++		return true;
++	}
++	/* B{L}RA{A,B}{Z} -> B{L}R Xn */
++	uint32_t br = w & 0xffdff800U;
++	if (br == 0xd71f0800U || (br == 0xd61f0800U && (w & 31U) == 31U)) {
++		unsigned rn = (w >> 5) & 31U;
++		uint64_t target = w201ds_get_reg(ss, rn, false);
++		if (w & (1U << 21)) { ss->lr = pc + 4; }
++		ss->pc = target;
++		return true;
++	}
++	/* PAC*, AUT*, XPACI, XPACD -> NOP */
++	uint32_t unary = w & 0xffffffe0U;
++	if ((w & 0xffffe000U) == 0xdac10000U ||
++	    ((w & 0xffffe000U) == 0xdac12000U && ((w >> 5) & 31U) == 31U) ||
++	    unary == 0xdac143e0U || unary == 0xdac147e0U) {
++		ss->pc = pc + 4;
++		return true;
++	}
++	/* LDRA{A,B} Xt, [Xn, #simm10*8]{!} */
++	if ((w & 0xff200400U) == 0xf8200400U) {
++		unsigned rt = w & 31U;
++		unsigned rn = (w >> 5) & 31U;
++		int32_t off = ((int32_t)((w >> 12) & 0x1ffU) - (int32_t)((w >> 13) & 0x200U)) * 8;
++		uint64_t addr = w201ds_get_reg(ss, rn, true) + (int64_t)off;
++		uint64_t loaded = 0;
++		if (PSR64_IS_KERNEL(ss->cpsr)) {
++			loaded = *(const volatile uint64_t *)addr;
++		} else {
++			if (copyin((user_addr_t)addr, &loaded, sizeof(loaded)) != 0) {
++				return false;
++			}
++		}
++		if (w & (1U << 11)) { w201ds_set_reg(ss, rn, addr, true); }
++		w201ds_set_reg(ss, rt, loaded, false);
++		ss->pc = pc + 4;
++		return true;
++	}
++	return false;
++}
++#endif /* W201DS_SOFT_PAC */
++
+ /*
+  * Uncategorized exceptions are a catch-all for general execution errors.
+  * ARM64_TODO: For now, we assume this is for undefined instruction exceptions.
+@@ -1191,6 +1421,15 @@ handle_uncategorized(arm_saved_state_t *state)
+ 
+ 	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
+ 
++#if defined(W201DS_SOFT_PAC)
++	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
++		instr = *((uint32_t *)get_saved_state_pc(state));
++	}
++	if (w201ds_emulate_armv83(state, instr)) {
++		return;
++	}
++#endif
++
+ #if CONFIG_DTRACE
+ 
+ 	if (PSR64_IS_USER64(get_saved_state_cpsr(state))) {

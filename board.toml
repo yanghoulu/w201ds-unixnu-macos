@@ -1,0 +1,56 @@
+schema_version = 2
+
+[board]
+name = "w201ds"
+soc = "UMS9620"
+description = "ZTE W201DS (Unisoc T760 / UMS9620-AB) bare-metal macOS bring-up"
+kit = "w201ds"
+os_profile = "macos-27.3-26C5035r"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "w201ds_macos_defconfig"
+
+[kernel]
+defconfig = "w201ds_macos_defconfig"
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "component:SoftwareAES",
+  "component:RamBlock",
+  "component:AppleKeyStoreState",
+  "build-software-aes-bindings.py",
+  "build-libpthread-kernel.py",
+]
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+patch_series = ["arch:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "AppleKeyStoreState", "XnuPrelink"]
+
+[device_tree]
+source = "device:dts/w201ds.dts"
+include_dirs = ["device:dts"]
+
+[payload]
+volume = "UNIXNU"
+size_mib = 64
+loader = "firmware"
+title = "W201DS macOS 27 (Non-PAC Bring-up)"
+dram_size = "0x80000000"
+panic_screen = false
+timeout = 2
+kernel_args = [
+  "-v",
+  "vc-text=1",
+  "serial=3",
+  "debug=0x14e",
+  "timebase-hz=24000000",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+]
+
+[payload.adt]
+chip_id = "6050"
+owned_memory_size = "0x20000000"
