@@ -1,17 +1,4 @@
-Disable unmapped Raspberry Pi mini-UART on Unisoc UMS9620 (prevents SError)
-and start W201DS native eMMC + RamBlock storage right after vfsinit() in bsd_init().
-diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
---- a/pexpert/pexpert/arm64/BCM2837.h
-+++ b/pexpert/pexpert/arm64/BCM2837.h
-@@ -26,7 +26,7 @@
- 
- #ifndef ASSEMBLER
- 
--#define PI3_UART
-+/* W201DS: PI3 mini-UART MMIO unmapped on Unisoc UMS9620 -> avoid SError */
- 
- #define PI3_BREAK                               asm volatile("brk #0");
- 
+Start W201DS native eMMC + RamBlock storage right after vfsinit() in bsd_init().
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
