@@ -2431,3 +2431,15 @@ extern "C" void native_adreno_display_fence_wait(void)
 {
 }
 #endif /* !XNU_TB710FU_A750 */
+
+/* W201DS static-link stubs for optional Qualcomm DPU SMMU & backlight hooks */
+extern "C" volatile uint32_t native_ufs_dpu_state = 0;
+extern "C" uint32_t native_ufs_dpu_map(unsigned slot, const uint64_t *pages, unsigned count) {
+    (void)slot;
+    (void)pages;
+    (void)count;
+    return 0;
+}
+extern "C" void tb710fu_backlight_submit_native(uint64_t nits) {
+    (void)nits;
+}
