@@ -79,9 +79,9 @@ def plain_form(w: int):
         if off >= -256:
             return (0xF8400000 | imm9 | regs), "LDRAA/B->LDUR"
         return None, "LDRAA/B(trap)"
-    # Check PACGA (handled via sleh.c software trap)
+    # PACGA Xd, Xn, Xm -> EOR Xd, Xn, Xm (deterministic 1-cycle mix, safe on SP1 in fleh_dispatch64!)
     if (w & 0xFFE0FC00) == 0x9AC03000:
-        return None, "PACGA(trap)"
+        return (0xCA000000 | (w & 0x001F03FF)), "PACGA->EOR"
     return None, None
 
 
