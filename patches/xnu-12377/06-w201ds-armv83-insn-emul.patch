@@ -1,14 +1,26 @@
 Emulate ARMv8.2+/8.3+ Apple Silicon kext/user instructions missing on Unisoc T760
 (Cortex-A55/A76): FEAT_SHA3 (EOR3, BCAX, RAX1, XAR), FEAT_SHA512 (SHA512H/H2/SU0/SU1),
-FEAT_SB (SB), and FEAT_DIT (MSR/MRS DIT), plus EL0 PACGA->EOR page rewriting.
+FEAT_SB (SB), and FEAT_DIT (MSR/MRS DIT), plus EL0 PACGA->EOR page rewriting,
+properly re-signing thread_state jophash via set/add_saved_state_* helpers.
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -725,7 +725,239 @@
+@@ -819,73 +819,320 @@
  	else if (r == 30) { ss->lr = val; }
  	else if (sp_is_31) { ss->sp = val; }
  }
- 
++
++static inline void
++w201ds_set_reg_signed(arm_saved_state_t *state, unsigned r, uint64_t val, bool sp_is_31)
++{
++	(void)w201ds_set_reg;
++	(void)w201ds_siphash_pacga;
++	if (r < 29) { set_saved_state_reg(state, r, val); }
++	else if (r == 29) { saved_state64(state)->fp = val; }
++	else if (r == 30) { set_saved_state_lr(state, val); }
++	else if (sp_is_31) { saved_state64(state)->sp = val; }
++}
++
 +static inline uint64_t
 +w201ds_ror64(uint64_t v, unsigned n)
 +{
@@ -37,101 +49,98 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +static void
 +w201ds_read_q(unsigned reg, uint64_t out[2])
 +{
-+	register uint64_t *x0_ptr __asm__("x0") = out;
 +	switch (reg & 31U) {
-+	case  0: __asm__ volatile(".long 0x3d800000" :: "r"(x0_ptr) : "memory"); break;
-+	case  1: __asm__ volatile(".long 0x3d800001" :: "r"(x0_ptr) : "memory"); break;
-+	case  2: __asm__ volatile(".long 0x3d800002" :: "r"(x0_ptr) : "memory"); break;
-+	case  3: __asm__ volatile(".long 0x3d800003" :: "r"(x0_ptr) : "memory"); break;
-+	case  4: __asm__ volatile(".long 0x3d800004" :: "r"(x0_ptr) : "memory"); break;
-+	case  5: __asm__ volatile(".long 0x3d800005" :: "r"(x0_ptr) : "memory"); break;
-+	case  6: __asm__ volatile(".long 0x3d800006" :: "r"(x0_ptr) : "memory"); break;
-+	case  7: __asm__ volatile(".long 0x3d800007" :: "r"(x0_ptr) : "memory"); break;
-+	case  8: __asm__ volatile(".long 0x3d800008" :: "r"(x0_ptr) : "memory"); break;
-+	case  9: __asm__ volatile(".long 0x3d800009" :: "r"(x0_ptr) : "memory"); break;
-+	case 10: __asm__ volatile(".long 0x3d80000a" :: "r"(x0_ptr) : "memory"); break;
-+	case 11: __asm__ volatile(".long 0x3d80000b" :: "r"(x0_ptr) : "memory"); break;
-+	case 12: __asm__ volatile(".long 0x3d80000c" :: "r"(x0_ptr) : "memory"); break;
-+	case 13: __asm__ volatile(".long 0x3d80000d" :: "r"(x0_ptr) : "memory"); break;
-+	case 14: __asm__ volatile(".long 0x3d80000e" :: "r"(x0_ptr) : "memory"); break;
-+	case 15: __asm__ volatile(".long 0x3d80000f" :: "r"(x0_ptr) : "memory"); break;
-+	case 16: __asm__ volatile(".long 0x3d800010" :: "r"(x0_ptr) : "memory"); break;
-+	case 17: __asm__ volatile(".long 0x3d800011" :: "r"(x0_ptr) : "memory"); break;
-+	case 18: __asm__ volatile(".long 0x3d800012" :: "r"(x0_ptr) : "memory"); break;
-+	case 19: __asm__ volatile(".long 0x3d800013" :: "r"(x0_ptr) : "memory"); break;
-+	case 20: __asm__ volatile(".long 0x3d800014" :: "r"(x0_ptr) : "memory"); break;
-+	case 21: __asm__ volatile(".long 0x3d800015" :: "r"(x0_ptr) : "memory"); break;
-+	case 22: __asm__ volatile(".long 0x3d800016" :: "r"(x0_ptr) : "memory"); break;
-+	case 23: __asm__ volatile(".long 0x3d800017" :: "r"(x0_ptr) : "memory"); break;
-+	case 24: __asm__ volatile(".long 0x3d800018" :: "r"(x0_ptr) : "memory"); break;
-+	case 25: __asm__ volatile(".long 0x3d800019" :: "r"(x0_ptr) : "memory"); break;
-+	case 26: __asm__ volatile(".long 0x3d80001a" :: "r"(x0_ptr) : "memory"); break;
-+	case 27: __asm__ volatile(".long 0x3d80001b" :: "r"(x0_ptr) : "memory"); break;
-+	case 28: __asm__ volatile(".long 0x3d80001c" :: "r"(x0_ptr) : "memory"); break;
-+	case 29: __asm__ volatile(".long 0x3d80001d" :: "r"(x0_ptr) : "memory"); break;
-+	case 30: __asm__ volatile(".long 0x3d80001e" :: "r"(x0_ptr) : "memory"); break;
-+	case 31: __asm__ volatile(".long 0x3d80001f" :: "r"(x0_ptr) : "memory"); break;
++	case  0: __asm__ volatile("mov x9, %0\n\t.long 0x3d800120" :: "r"(out) : "x9", "memory"); break;
++	case  1: __asm__ volatile("mov x9, %0\n\t.long 0x3d800121" :: "r"(out) : "x9", "memory"); break;
++	case  2: __asm__ volatile("mov x9, %0\n\t.long 0x3d800122" :: "r"(out) : "x9", "memory"); break;
++	case  3: __asm__ volatile("mov x9, %0\n\t.long 0x3d800123" :: "r"(out) : "x9", "memory"); break;
++	case  4: __asm__ volatile("mov x9, %0\n\t.long 0x3d800124" :: "r"(out) : "x9", "memory"); break;
++	case  5: __asm__ volatile("mov x9, %0\n\t.long 0x3d800125" :: "r"(out) : "x9", "memory"); break;
++	case  6: __asm__ volatile("mov x9, %0\n\t.long 0x3d800126" :: "r"(out) : "x9", "memory"); break;
++	case  7: __asm__ volatile("mov x9, %0\n\t.long 0x3d800127" :: "r"(out) : "x9", "memory"); break;
++	case  8: __asm__ volatile("mov x9, %0\n\t.long 0x3d800128" :: "r"(out) : "x9", "memory"); break;
++	case  9: __asm__ volatile("mov x9, %0\n\t.long 0x3d800129" :: "r"(out) : "x9", "memory"); break;
++	case 10: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012a" :: "r"(out) : "x9", "memory"); break;
++	case 11: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012b" :: "r"(out) : "x9", "memory"); break;
++	case 12: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012c" :: "r"(out) : "x9", "memory"); break;
++	case 13: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012d" :: "r"(out) : "x9", "memory"); break;
++	case 14: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012e" :: "r"(out) : "x9", "memory"); break;
++	case 15: __asm__ volatile("mov x9, %0\n\t.long 0x3d80012f" :: "r"(out) : "x9", "memory"); break;
++	case 16: __asm__ volatile("mov x9, %0\n\t.long 0x3d800130" :: "r"(out) : "x9", "memory"); break;
++	case 17: __asm__ volatile("mov x9, %0\n\t.long 0x3d800131" :: "r"(out) : "x9", "memory"); break;
++	case 18: __asm__ volatile("mov x9, %0\n\t.long 0x3d800132" :: "r"(out) : "x9", "memory"); break;
++	case 19: __asm__ volatile("mov x9, %0\n\t.long 0x3d800133" :: "r"(out) : "x9", "memory"); break;
++	case 20: __asm__ volatile("mov x9, %0\n\t.long 0x3d800134" :: "r"(out) : "x9", "memory"); break;
++	case 21: __asm__ volatile("mov x9, %0\n\t.long 0x3d800135" :: "r"(out) : "x9", "memory"); break;
++	case 22: __asm__ volatile("mov x9, %0\n\t.long 0x3d800136" :: "r"(out) : "x9", "memory"); break;
++	case 23: __asm__ volatile("mov x9, %0\n\t.long 0x3d800137" :: "r"(out) : "x9", "memory"); break;
++	case 24: __asm__ volatile("mov x9, %0\n\t.long 0x3d800138" :: "r"(out) : "x9", "memory"); break;
++	case 25: __asm__ volatile("mov x9, %0\n\t.long 0x3d800139" :: "r"(out) : "x9", "memory"); break;
++	case 26: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013a" :: "r"(out) : "x9", "memory"); break;
++	case 27: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013b" :: "r"(out) : "x9", "memory"); break;
++	case 28: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013c" :: "r"(out) : "x9", "memory"); break;
++	case 29: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013d" :: "r"(out) : "x9", "memory"); break;
++	case 30: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013e" :: "r"(out) : "x9", "memory"); break;
++	case 31: __asm__ volatile("mov x9, %0\n\t.long 0x3d80013f" :: "r"(out) : "x9", "memory"); break;
 +	}
 +}
 +
 +static void
 +w201ds_write_q(unsigned reg, const uint64_t in[2])
 +{
-+	register const uint64_t *x0_ptr __asm__("x0") = in;
 +	switch (reg & 31U) {
-+	case  0: __asm__ volatile(".long 0x3dc00000" :: "r"(x0_ptr) : "memory"); break;
-+	case  1: __asm__ volatile(".long 0x3dc00001" :: "r"(x0_ptr) : "memory"); break;
-+	case  2: __asm__ volatile(".long 0x3dc00002" :: "r"(x0_ptr) : "memory"); break;
-+	case  3: __asm__ volatile(".long 0x3dc00003" :: "r"(x0_ptr) : "memory"); break;
-+	case  4: __asm__ volatile(".long 0x3dc00004" :: "r"(x0_ptr) : "memory"); break;
-+	case  5: __asm__ volatile(".long 0x3dc00005" :: "r"(x0_ptr) : "memory"); break;
-+	case  6: __asm__ volatile(".long 0x3dc00006" :: "r"(x0_ptr) : "memory"); break;
-+	case  7: __asm__ volatile(".long 0x3dc00007" :: "r"(x0_ptr) : "memory"); break;
-+	case  8: __asm__ volatile(".long 0x3dc00008" :: "r"(x0_ptr) : "memory"); break;
-+	case  9: __asm__ volatile(".long 0x3dc00009" :: "r"(x0_ptr) : "memory"); break;
-+	case 10: __asm__ volatile(".long 0x3dc0000a" :: "r"(x0_ptr) : "memory"); break;
-+	case 11: __asm__ volatile(".long 0x3dc0000b" :: "r"(x0_ptr) : "memory"); break;
-+	case 12: __asm__ volatile(".long 0x3dc0000c" :: "r"(x0_ptr) : "memory"); break;
-+	case 13: __asm__ volatile(".long 0x3dc0000d" :: "r"(x0_ptr) : "memory"); break;
-+	case 14: __asm__ volatile(".long 0x3dc0000e" :: "r"(x0_ptr) : "memory"); break;
-+	case 15: __asm__ volatile(".long 0x3dc0000f" :: "r"(x0_ptr) : "memory"); break;
-+	case 16: __asm__ volatile(".long 0x3dc00010" :: "r"(x0_ptr) : "memory"); break;
-+	case 17: __asm__ volatile(".long 0x3dc00011" :: "r"(x0_ptr) : "memory"); break;
-+	case 18: __asm__ volatile(".long 0x3dc00012" :: "r"(x0_ptr) : "memory"); break;
-+	case 19: __asm__ volatile(".long 0x3dc00013" :: "r"(x0_ptr) : "memory"); break;
-+	case 20: __asm__ volatile(".long 0x3dc00014" :: "r"(x0_ptr) : "memory"); break;
-+	case 21: __asm__ volatile(".long 0x3dc00015" :: "r"(x0_ptr) : "memory"); break;
-+	case 22: __asm__ volatile(".long 0x3dc00016" :: "r"(x0_ptr) : "memory"); break;
-+	case 23: __asm__ volatile(".long 0x3dc00017" :: "r"(x0_ptr) : "memory"); break;
-+	case 24: __asm__ volatile(".long 0x3dc00018" :: "r"(x0_ptr) : "memory"); break;
-+	case 25: __asm__ volatile(".long 0x3dc00019" :: "r"(x0_ptr) : "memory"); break;
-+	case 26: __asm__ volatile(".long 0x3dc0001a" :: "r"(x0_ptr) : "memory"); break;
-+	case 27: __asm__ volatile(".long 0x3dc0001b" :: "r"(x0_ptr) : "memory"); break;
-+	case 28: __asm__ volatile(".long 0x3dc0001c" :: "r"(x0_ptr) : "memory"); break;
-+	case 29: __asm__ volatile(".long 0x3dc0001d" :: "r"(x0_ptr) : "memory"); break;
-+	case 30: __asm__ volatile(".long 0x3dc0001e" :: "r"(x0_ptr) : "memory"); break;
-+	case 31: __asm__ volatile(".long 0x3dc0001f" :: "r"(x0_ptr) : "memory"); break;
++	case  0: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00120" :: "r"(in) : "x9", "memory"); break;
++	case  1: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00121" :: "r"(in) : "x9", "memory"); break;
++	case  2: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00122" :: "r"(in) : "x9", "memory"); break;
++	case  3: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00123" :: "r"(in) : "x9", "memory"); break;
++	case  4: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00124" :: "r"(in) : "x9", "memory"); break;
++	case  5: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00125" :: "r"(in) : "x9", "memory"); break;
++	case  6: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00126" :: "r"(in) : "x9", "memory"); break;
++	case  7: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00127" :: "r"(in) : "x9", "memory"); break;
++	case  8: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00128" :: "r"(in) : "x9", "memory"); break;
++	case  9: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00129" :: "r"(in) : "x9", "memory"); break;
++	case 10: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012a" :: "r"(in) : "x9", "memory"); break;
++	case 11: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012b" :: "r"(in) : "x9", "memory"); break;
++	case 12: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012c" :: "r"(in) : "x9", "memory"); break;
++	case 13: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012d" :: "r"(in) : "x9", "memory"); break;
++	case 14: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012e" :: "r"(in) : "x9", "memory"); break;
++	case 15: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0012f" :: "r"(in) : "x9", "memory"); break;
++	case 16: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00130" :: "r"(in) : "x9", "memory"); break;
++	case 17: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00131" :: "r"(in) : "x9", "memory"); break;
++	case 18: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00132" :: "r"(in) : "x9", "memory"); break;
++	case 19: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00133" :: "r"(in) : "x9", "memory"); break;
++	case 20: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00134" :: "r"(in) : "x9", "memory"); break;
++	case 21: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00135" :: "r"(in) : "x9", "memory"); break;
++	case 22: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00136" :: "r"(in) : "x9", "memory"); break;
++	case 23: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00137" :: "r"(in) : "x9", "memory"); break;
++	case 24: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00138" :: "r"(in) : "x9", "memory"); break;
++	case 25: __asm__ volatile("mov x9, %0\n\t.long 0x3dc00139" :: "r"(in) : "x9", "memory"); break;
++	case 26: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013a" :: "r"(in) : "x9", "memory"); break;
++	case 27: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013b" :: "r"(in) : "x9", "memory"); break;
++	case 28: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013c" :: "r"(in) : "x9", "memory"); break;
++	case 29: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013d" :: "r"(in) : "x9", "memory"); break;
++	case 30: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013e" :: "r"(in) : "x9", "memory"); break;
++	case 31: __asm__ volatile("mov x9, %0\n\t.long 0x3dc0013f" :: "r"(in) : "x9", "memory"); break;
 +	}
 +}
 +
 +static bool
-+w201ds_emulate_ext_insn(arm_saved_state64_t *ss, uint32_t w)
++w201ds_emulate_ext_insn(arm_saved_state_t *state, uint32_t w)
 +{
-+	uint64_t pc = ss->pc;
 +	/* FEAT_SB: SB (0xD50330FF) */
 +	if (w == 0xd50330ffU) {
 +		__asm__ volatile("dsb sy; isb" ::: "memory");
-+		ss->pc = pc + 4;
++		add_saved_state_pc(state, 4);
 +		return true;
 +	}
 +	/* FEAT_DIT: MRS Xt, DIT / MSR DIT, Xt / MSR DIT, #imm */
 +	if ((w & 0xffffffe0U) == 0xd53b42a0U) {
-+		w201ds_set_reg(ss, w & 31U, 0, false);
-+		ss->pc = pc + 4;
++		w201ds_set_reg_signed(state, w & 31U, 0, false);
++		add_saved_state_pc(state, 4);
 +		return true;
 +	}
 +	if ((w & 0xffffffe0U) == 0xd51b42a0U || (w & 0xfffff0ffU) == 0xd503409fU) {
-+		ss->pc = pc + 4;
++		add_saved_state_pc(state, 4);
 +		return true;
 +	}
 +	/* FEAT_SHA3 & FEAT_SHA512 (0xCE......) */
@@ -236,21 +245,83 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +
 +	w201ds_fp_leave(saved_cpacr);
 +	if (handled) {
-+		ss->pc = pc + 4;
++		add_saved_state_pc(state, 4);
 +		return true;
 +	}
 +	return false;
 +}
+ 
  static bool
  w201ds_emulate_armv83(arm_saved_state_t *state, uint32_t w)
  {
-@@ -878,14 +1110,20 @@
- 		if (w & (1U << 11)) { w201ds_set_reg(ss, rn, addr, true); }
- 		w201ds_set_reg(ss, rt, loaded, false);
- 		ss->pc = pc + 4;
+ 	if (!is_saved_state64(state)) {
+ 		return false;
+ 	}
+ 	arm_saved_state64_t *ss = saved_state64(state);
+ 	uint64_t pc = ss->pc;
+ 
+ 	/* PACGA Xd, Xn, Xm|SP: 1001 1010 110 Rm[4:0] 0011 00 Rn[4:0] Rd[4:0] */
+ 	if ((w & 0xffe0fc00U) == 0x9ac03000U) {
+ 		unsigned rm = (w >> 16) & 31U;
+ 		unsigned rn = (w >> 5) & 31U;
+ 		unsigned rd = w & 31U;
+-		uint64_t val = w201ds_siphash_pacga(w201ds_get_reg(ss, rn, false), w201ds_get_reg(ss, rm, true));
+-		w201ds_set_reg(ss, rd, val, false);
+-		ss->pc = pc + 4;
++		uint64_t val = w201ds_get_reg(ss, rn, false) ^ w201ds_get_reg(ss, rm, true);
++		w201ds_set_reg_signed(state, rd, val, false);
++		add_saved_state_pc(state, 4);
  		return true;
  	}
-+	if (w201ds_emulate_ext_insn(ss, w)) {
+ 	/* RETAA / RETAB -> RET */
+ 	if (w == 0xd65f0bffU || w == 0xd65f0fffU) {
+-		ss->pc = ss->lr;
++		set_saved_state_pc(state, ss->lr);
+ 		return true;
+ 	}
+ 	/* B{L}RA{A,B}{Z} -> B{L}R Xn */
+ 	uint32_t br = w & 0xffdff800U;
+ 	if (br == 0xd71f0800U || (br == 0xd61f0800U && (w & 31U) == 31U)) {
+ 		unsigned rn = (w >> 5) & 31U;
+ 		uint64_t target = w201ds_get_reg(ss, rn, false);
+-		if (w & (1U << 21)) { ss->lr = pc + 4; }
+-		ss->pc = target;
++		if (w & (1U << 21)) { set_saved_state_lr(state, pc + 4); }
++		set_saved_state_pc(state, target);
+ 		return true;
+ 	}
+ 	/* PAC*, AUT*, XPACI, XPACD -> NOP */
+ 	uint32_t unary = w & 0xffffffe0U;
+ 	if ((w & 0xffffe000U) == 0xdac10000U ||
+ 	    ((w & 0xffffe000U) == 0xdac12000U && ((w >> 5) & 31U) == 31U) ||
+ 	    unary == 0xdac143e0U || unary == 0xdac147e0U) {
+-		ss->pc = pc + 4;
++		add_saved_state_pc(state, 4);
+ 		return true;
+ 	}
+ 	/* LDRA{A,B} Xt, [Xn, #simm10*8]{!} */
+ 	if ((w & 0xff200400U) == 0xf8200400U) {
+ 		unsigned rt = w & 31U;
+ 		unsigned rn = (w >> 5) & 31U;
+ 		int32_t off = ((int32_t)((w >> 12) & 0x1ffU) - (int32_t)((w >> 13) & 0x200U)) * 8;
+ 		uint64_t addr = w201ds_get_reg(ss, rn, true) + (int64_t)off;
+ 		uint64_t loaded = 0;
+ 		if (PSR64_IS_KERNEL(ss->cpsr)) {
+ 			loaded = *(const volatile uint64_t *)addr;
+ 		} else {
+ 			if (copyin((user_addr_t)addr, (char *)&loaded, sizeof(loaded)) != 0) {
+ 				return false;
+ 			}
+ 		}
+-		if (w & (1U << 11)) { w201ds_set_reg(ss, rn, addr, true); }
+-		w201ds_set_reg(ss, rt, loaded, false);
+-		ss->pc = pc + 4;
++		if (w & (1U << 11)) { w201ds_set_reg_signed(state, rn, addr, true); }
++		w201ds_set_reg_signed(state, rt, loaded, false);
++		add_saved_state_pc(state, 4);
+ 		return true;
+ 	}
++	if (w201ds_emulate_ext_insn(state, w)) {
 +		return true;
 +	}
  	return false;
