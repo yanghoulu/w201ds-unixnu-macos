@@ -37,9 +37,9 @@ include_dirs = ["device:dts"]
 
 [payload]
 volume = "UNIXNU"
-size_mib = 64
+size_mib = 128
 loader = "payload"
-title = "W201DS macOS 27"
+title = "W201DS macOS 27.3"
 dram_size = "0x200000000"
 panic_screen = true
 timeout = 2
@@ -51,8 +51,18 @@ kernel_args = [
   "-no_slto_panic",
   "use_contiguous_hint=0",
   "kt_fixed_zones=120",
+  "acm_fastsim=1",
+  "no-lc=1",
+  "disable-watchdogd=1",
 ]
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+
+[adt.product.u32]
+partially-occluded-display = 0
 
 [payload.adt]
 chip_id = "0x6050"
-owned_memory_size = "0x40000000"
+owned_memory_size = "0x100000000"

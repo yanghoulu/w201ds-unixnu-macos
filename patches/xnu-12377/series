@@ -1,2 +1,6 @@
-# ZTE W201DS (Unisoc T760 / UMS9620-AB) Non-PAC ARMv8.2 macOS XNU patches
+# ZTE W201DS (Unisoc T760 / UMS9620-AB) Non-PAC ARMv8.2 macOS 27.3 XNU patches
 01-w201ds-nonpac-el1.patch
+02-w201ds-stack-alignment.patch
+03-w201ds-bootstrap-pool-9g.patch
+04-w201ds-macos-user-va-pmap.patch
+05-w201ds-el0-pac-page-rewriter.patch

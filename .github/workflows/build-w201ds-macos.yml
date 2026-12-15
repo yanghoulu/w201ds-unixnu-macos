@@ -1,4 +1,4 @@
-name: Build W201DS macOS XNU (Stage 4A)
+name: Build W201DS macOS 27.3 XNU (Stage 4B Prelinked)
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     paths:
       - 'configs/**'
       - 'patches/**'
-      - 'scripts/**'
+      - 'scripts/strip-pac-kernel.py'
       - '.github/workflows/build-w201ds-macos.yml'
   workflow_dispatch:
     inputs:
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
@@ -24,8 +25,8 @@ env:
   HOMEBREW_NO_ENV_HINTS: 1
 
 jobs:
-  build-stage4a:
-    name: Build W201DS DarwinBoot + Non-PAC macOS 27 XNU
+  build-stage4b:
+    name: Build W201DS Prelinked Non-PAC macOS 27.3 Kernelcache
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -54,100 +55,97 @@ jobs:
           echo "$GITHUB_WORKSPACE/clang-bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/lld/bin" >> "$GITHUB_PATH"
-          which clang lld-link
           python3 --version
           xcodebuild -version || true
 
-      - name: Configure W201DS macOS-27 profile
+      - name: Reuse verified UniXNU.efi and DarwinBoot.efi from Stage 4A
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/efi"
+          gh run download 49477192763 \
+            -R "${{ github.repository }}" \
+            -n w201ds-macos-stage4a \
+            -D "$GITHUB_WORKSPACE/efi"
+          ls -lh "$GITHUB_WORKSPACE/efi/UniXNU.efi" "$GITHUB_WORKSPACE/efi/DarwinBoot.efi"
+
+      - name: Configure W201DS macOS 27.3 profile and fetch sources
         working-directory: UniXNU
         run: |
           ./unixnu defconfig w201ds_macos_defconfig -D "$GITHUB_WORKSPACE/device" --os macos-27
           ./unixnu fetch --os macos-27
           ./unixnu status --json --os macos-27
 
-      - name: Build UniXNU.efi and DarwinBoot.efi
-        working-directory: UniXNU
-        run: |
-          export PATH="$GITHUB_WORKSPACE/clang-bin:/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
-          export CLANG_BIN="$GITHUB_WORKSPACE/clang-bin/"
-          if [ ! -f package/Mu_Basecore/MdePkg/MdePkg.dec ]; then
-            git clone --depth 1 --branch release/202608 https://github.com/microsoft/mu_basecore.git package/Mu_Basecore
-          fi
-          git -C package/Mu_Basecore submodule update --init --depth 1 \
-            MdePkg/Library/BaseFdtLib/libfdt \
-            MdePkg/Library/MipiSysTLib/mipisyst \
-            BaseTools/Source/C/BrotliCompress/brotli
-          ./package/build.sh -b RELEASE -t CLANGPDB
-          TARGET=RELEASE ./scripts/build-darwinboot.sh
-          ls -lh package/Build/Out/AARCH64-RELEASE/UniXNU.efi build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi
-
-      - name: Build W201DS Non-PAC macOS 27 XNU kernel (Stage 4A)
+      - name: Build W201DS Non-PAC macOS 27.3 prelinked kernelcache (Stage 4B)
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
-          ./unixnu build kernel --skip-prelink --os macos-27
+          ./unixnu build kernel --os macos-27
 
-      - name: Strip arm64e PAC instructions and reseal source corecrypto HMAC
+      - name: Strip arm64e PAC instructions across entire MH_FILESET and reseal corecrypto
         working-directory: UniXNU
         run: |
           KERNEL=$(find out/w201ds -name kernel.macho | head -n 1)
-          echo "Found kernel: $KERNEL"
-          test -f "$KERNEL"
+          echo "Found prelinked kernel: $KERNEL"
+          ls -lh "$KERNEL"
           python3 "$GITHUB_WORKSPACE/device/scripts/strip-pac-kernel.py" "$KERNEL" \
             --report "$GITHUB_WORKSPACE/strip-pac-report.txt"
           cat "$GITHUB_WORKSPACE/strip-pac-report.txt"
           UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 python3 scripts/seal-source-crypto-kernel.py "$KERNEL"
 
-      - name: Build FAT32 payload.img and inject UniXNU + DarwinBoot + BOOTAA64 + startup.nsh
+      - name: Build 128 MiB FAT32 payload.img with panic_screen, TrustCaches, and EFI loader
         working-directory: UniXNU
         run: |
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
-          ./unixnu build payload --os macos-27 --unique-chip-id 000000000000201d
+          mkdir -p "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib"
+          curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/main/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h" \
+            -o "$GITHUB_WORKSPACE/uefi-font/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
+          sed -i '' "s/TIMEBASE = 19200000/TIMEBASE = 26000000/" scripts/patch-xnu-entry-probe.py
+          sed -i '' "s/'-Oz'/'-Oz', '-moutline', '-fomit-frame-pointer', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables'/" scripts/patch-xnu-entry-probe.py
+
+          ./unixnu build payload --os macos-27 \
+            --uefi "$GITHUB_WORKSPACE/uefi-font" \
+            --unique-chip-id 000000000000201d
           PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
-          echo "Found payload: $PAYLOAD"
           ls -lh "$PAYLOAD"
 
           printf '%s\n' \
             '@echo -off' \
-            'echo W201DS UniXNU Non-PAC macOS Bootloader' \
+            'echo W201DS UniXNU Non-PAC macOS 27.3 Bootloader' \
             'for %d in fs0 fs1 fs2 fs3 fs4 fs5' \
             '  if exist %d:\EFI\UniXNU\UniXNU.efi then' \
-            '    echo Launching UniXNU from %d:' \
             '    %d:\EFI\UniXNU\UniXNU.efi' \
             '  endif' \
             'endfor' \
             > "$GITHUB_WORKSPACE/startup.nsh"
           export MTOOLS_SKIP_CHECK=1
           mmd -i "$PAYLOAD" ::/EFI/BOOT || true
-          mcopy -o -i "$PAYLOAD" package/Build/Out/AARCH64-RELEASE/UniXNU.efi ::/EFI/UniXNU/UniXNU.efi
-          mcopy -o -i "$PAYLOAD" package/Build/Out/AARCH64-RELEASE/UniXNU.efi ::/EFI/BOOT/BOOTAA64.EFI
-          mcopy -o -i "$PAYLOAD" build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi ::/EFI/UniXNU/Payloads/DarwinBoot.efi
-          mcopy -o -i "$PAYLOAD" build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi ::/EFI/UniXNU/DarwinBoot.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/efi/UniXNU.efi" ::/EFI/UniXNU/UniXNU.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/efi/UniXNU.efi" ::/EFI/BOOT/BOOTAA64.EFI
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/efi/DarwinBoot.efi" ::/EFI/UniXNU/Payloads/DarwinBoot.efi
+          mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/efi/DarwinBoot.efi" ::/EFI/UniXNU/DarwinBoot.efi
           mcopy -o -i "$PAYLOAD" "$GITHUB_WORKSPACE/startup.nsh" ::/startup.nsh
-          mdir -i "$PAYLOAD" ::/
-          mdir -i "$PAYLOAD" ::/EFI/BOOT/
-          mdir -i "$PAYLOAD" ::/EFI/UniXNU/
           mdir -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/
 
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$PAYLOAD" "$GITHUB_WORKSPACE/dist/w201ds_unixnu_cache_payload.img"
-          cp package/Build/Out/AARCH64-RELEASE/UniXNU.efi "$GITHUB_WORKSPACE/dist/"
-          cp build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi "$GITHUB_WORKSPACE/dist/"
           cp "$GITHUB_WORKSPACE/strip-pac-report.txt" "$GITHUB_WORKSPACE/dist/"
           KERNEL=$(find out/w201ds -name kernel.macho | head -n 1)
-          cp "$KERNEL" "$GITHUB_WORKSPACE/dist/kernel.macho"
+          cp "$KERNEL" "$GITHUB_WORKSPACE/dist/kernel_prelinked.macho"
           ls -lh "$GITHUB_WORKSPACE/dist"
 
-      - name: Upload W201DS macOS Stage 4A artifacts
+      - name: Upload Stage 4B prelinked payload artifact (1-day retention, deleted after local download)
         uses: actions/upload-artifact@v4
         with:
-          name: w201ds-macos-stage4a
+          name: w201ds-macos-stage4b
           path: dist/
+          retention-days: 1
 
       - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: w201ds-macos-logs
+          name: w201ds-macos-stage4b-logs
           path: UniXNU/out/w201ds/**/logs/
           if-no-files-found: ignore
+          retention-days: 1

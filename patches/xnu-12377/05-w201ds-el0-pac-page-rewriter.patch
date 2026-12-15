@@ -1,0 +1,87 @@
+ZTE W201DS (ARMv8.2-A without FEAT_PAuth):
+Add on-fault EL0 4 KiB code-page PAC rewriter so Apple arm64e userspace
+binaries (launchd, dyld, dyld_shared_cache_arm64e) rewrite each 4 KiB page
+to plain ARMv8.2 instructions on its first PAC trap and execute at native
+hardware speed thereafter.
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -884,5 +884,69 @@
+ 	return false;
+ }
++
++static uint32_t
++w201ds_plain_pac_insn(uint32_t w)
++{
++	if (w == 0xd65f0bffU || w == 0xd65f0fffU) {
++		return 0xd65f03c0U;
++	}
++	if (w == 0xd69f0bffU || w == 0xd69f0fffU) {
++		return 0xd69f03e0U;
++	}
++	uint32_t br = w & 0xffdff800U;
++	if (br == 0xd71f0800U || (br == 0xd61f0800U && (w & 31U) == 31U)) {
++		return 0xd61f0000U | (w & (1U << 21)) | (w & (31U << 5));
++	}
++	uint32_t unary = w & 0xffffffe0U;
++	if ((w & 0xffffe000U) == 0xdac10000U ||
++	    ((w & 0xffffe000U) == 0xdac12000U && ((w >> 5) & 31U) == 31U) ||
++	    unary == 0xdac143e0U || unary == 0xdac147e0U) {
++		return 0xd503201fU;
++	}
++	if ((w & 0xff200400U) == 0xf8200400U) {
++		uint32_t regs = w & 0x3ffU;
++		int32_t off = ((int32_t)((w >> 12) & 0x1ffU) - (int32_t)((w >> 13) & 0x200U)) * 8;
++		uint32_t imm9 = ((uint32_t)off & 0x1ffU) << 12;
++		if (w & (1U << 11)) {
++			if (((w >> 5) & 31U) != (w & 31U) && off >= -256 && off <= 255) {
++				return 0xf8400c00U | imm9 | regs;
++			}
++		} else if (off >= 0) {
++			return 0xf9400000U | (((uint32_t)(off / 8)) << 10) | regs;
++		} else if (off >= -256) {
++			return 0xf8400000U | imm9 | regs;
++		}
++	}
++	return 0;
++}
++
++static void
++w201ds_el0_strip_pac_page(uint64_t pc)
++{
++	vm_map_t map = current_map();
++	if (map == NULL || map->pmap == NULL) {
++		return;
++	}
++	ppnum_t ppn = pmap_find_phys_nofault(map->pmap, (addr64_t)(pc & ~((uint64_t)PAGE_MASK)));
++	if (ppn == 0) {
++		return;
++	}
++	vm_offset_t kva = phystokv(((pmap_paddr_t)ppn) << PAGE_SHIFT);
++	uint32_t *words = (uint32_t *)kva;
++	unsigned count = PAGE_SIZE / sizeof(uint32_t);
++	bool changed = false;
++	for (unsigned i = 0; i < count; i++) {
++		uint32_t repl = w201ds_plain_pac_insn(words[i]);
++		if (repl != 0) {
++			words[i] = repl;
++			changed = true;
++		}
++	}
++	if (changed) {
++		CleanPoU_DcacheRegion(kva, PAGE_SIZE);
++		InvalidatePoU_Icache();
++	}
++}
+ #endif /* W201DS_SOFT_PAC */
+ 
+ void
+@@ -1324,6 +1388,8 @@
+ #if defined(W201DS_SOFT_PAC)
+ 	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
+ 		instr = *((uint32_t *)get_saved_state_pc(state));
++	} else if (w201ds_plain_pac_insn(instr) != 0) {
++		w201ds_el0_strip_pac_page(get_saved_state_pc(state));
+ 	}
+ 	if (w201ds_emulate_armv83(state, instr)) {
+ 		return;
