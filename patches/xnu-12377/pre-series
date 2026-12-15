@@ -1,0 +1,2 @@
+# Applied before os:patches/xnu/series so zzz-boot-progress.patch context matches cleanly
+00-pmgr-hook.patch

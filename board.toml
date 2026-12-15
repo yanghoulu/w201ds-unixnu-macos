@@ -25,7 +25,7 @@ archives = [
   "build-libpthread-kernel.py",
 ]
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
-patch_series = ["arch:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+patch_series = ["arch:patches/xnu/series", "device:patches/xnu-12377/pre-series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
 
 [components]
 include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "AppleKeyStoreState", "XnuPrelink"]
