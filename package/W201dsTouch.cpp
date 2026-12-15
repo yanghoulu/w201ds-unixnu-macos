@@ -241,7 +241,8 @@ void dispatchPointerReport(bool pressed, uint16_t rawX, uint16_t rawY)
         y = ny;
     }
 
-    PointerReport rep = {1U, pressed ? 1U : 0U, static_cast<uint16_t>(x), static_cast<uint16_t>(y)};
+    PointerReport rep = {static_cast<uint8_t>(1U), static_cast<uint8_t>(pressed ? 1U : 0U),
+                         static_cast<uint16_t>(x), static_cast<uint16_t>(y)};
     IOBufferMemoryDescriptor *mem = IOBufferMemoryDescriptor::withBytes(&rep, sizeof(rep), kIODirectionNone);
     if (!mem) {
         return;
