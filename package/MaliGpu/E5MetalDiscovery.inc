@@ -132,8 +132,8 @@ static void publish(IOService *gpu) {
         note("E5METALREG FAIL attach");
         return;
     }
-    const bool registered = accelerator->registerService();
-    note("E5METALREG PASS base=%s class=%s plugin=NativeE5Metal entry=NativeE5MetalDevice registered=%d",
-         baseName, nameForABI, registered ? 1 : 0);
+    accelerator->registerService();
+    note("E5METALREG PASS base=%s class=%s plugin=NativeE5Metal entry=NativeE5MetalDevice",
+         baseName, nameForABI);
 }
 } // namespace E5MetalDiscovery
