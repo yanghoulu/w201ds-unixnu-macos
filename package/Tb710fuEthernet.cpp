@@ -28,6 +28,8 @@
 
 #include "Tb710fuEthernetSlots.h"
 
+extern "C" uint64_t w201ds_device_unique_id(void);
+
 extern kmod_info_t g_kernel_kmod_info;
 
 namespace {
@@ -113,18 +115,11 @@ void installOverride(unsigned slot, void *fn)
 
 void deriveBoardMac(uint8_t out[6])
 {
-    uint64_t seed = 0x5442373130465500ull; /* "TB710FU\0" fallback */
-    IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
-    if (chosen) {
-        OSData *id = OSDynamicCast(OSData, chosen->getProperty("unique-chip-id"));
-        if (id && id->getLength() >= sizeof(seed)) {
-            uint64_t chip = 0;
-            memcpy(&chip, id->getBytesNoCopy(), sizeof(chip));
-            if (chip != 0) {
-                seed = chip;
-            }
-        }
-        chosen->release();
+    uint64_t seed = w201ds_device_unique_id();
+    if (!seed) {
+        /* Only used if the runtime eMMC CID is unavailable; the normal path is
+         * a per-device address derived from that hardware identity. */
+        seed = 0x5442373130465500ull; /* "TB710FU\0" */
     }
     uint64_t h = 0xcbf29ce484222325ull;
     for (unsigned i = 0; i < 8; ++i) {

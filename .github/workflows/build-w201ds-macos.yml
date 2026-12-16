@@ -18,6 +18,10 @@ on:
         description: Xcode version on macos-26
         required: true
         default: "26.6"
+      unique_chip_id:
+        description: Non-secret platform seed; use 1 for a generic image (runtime eMMC CID replaces AKS/MAC identity)
+        required: true
+        default: "0000000000000001"
 
 permissions:
   contents: read
@@ -148,7 +152,7 @@ jobs:
 
           ./unixnu build payload --os macos-27 \
             --uefi "$GITHUB_WORKSPACE/uefi-font" \
-            --unique-chip-id 000000000000201d \
+            --unique-chip-id "${{ inputs.unique_chip_id || '0000000000000001' }}" \
             --trust-cache "$GITHUB_WORKSPACE/stage5a2-inputs/trust.bundle" \
             --data-ramdisk "$GITHUB_WORKSPACE/stage5a2-inputs/data.dbr" \
             --gpu-addon "$GITHUB_WORKSPACE/stage5a2-inputs/w201ds-macos27.gpuaddon"

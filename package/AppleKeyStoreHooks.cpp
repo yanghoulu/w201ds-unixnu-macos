@@ -8,6 +8,8 @@
 #include <string.h>
 
 extern "C" {
+uint64_t w201ds_device_unique_id(void);
+
 volatile uint32_t tb710fu_aks_opens = 0;
 volatile uint32_t tb710fu_aks_refused = 0;
 volatile uint32_t tb710fu_aks_calls = 0;
@@ -49,14 +51,7 @@ size_t native_aks_device_id(uint8_t *out, size_t capacity)
     if (!out || !capacity) {
         return 0;
     }
-    uint64_t chip = 0;
-    if (IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane)) {
-        OSData *id = OSDynamicCast(OSData, chosen->getProperty("unique-chip-id"));
-        if (id && id->getLength() >= sizeof(chip)) {
-            memcpy(&chip, id->getBytesNoCopy(), sizeof(chip));
-        }
-        chosen->release();
-    }
+    uint64_t chip = w201ds_device_unique_id();
     if (!chip) {
         return 0;
     }

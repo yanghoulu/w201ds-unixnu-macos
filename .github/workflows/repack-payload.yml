@@ -62,7 +62,7 @@ jobs:
           ./unixnu build payload --os macos-27 \
             --uefi "$GITHUB_WORKSPACE/uefi-font" \
             --kernel "$GITHUB_WORKSPACE/prev/kernel_diag.macho" \
-            --unique-chip-id 000000000000201d
+            --unique-chip-id 0000000000000001
           PAYLOAD=$(find out/w201ds -name payload.img | head -n 1)
           ls -lh "$PAYLOAD"
 

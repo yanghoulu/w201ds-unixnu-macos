@@ -15,11 +15,14 @@
 #include <string.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOBSD.h>
+#include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOMemoryDescriptor.h>
+#include <IOKit/IORegistryEntry.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <kern/clock.h>
+#include <libkern/c++/OSData.h>
 #include <pexpert/pexpert.h>
 #include <sys/param.h>
 #include <sys/types.h>
@@ -93,6 +96,11 @@ static W201dsEmmc *gEmmcHost = nullptr;
 class W201dsEmmc : public IOBlockStorageDevice {
     OSDeclareDefaultStructors(W201dsEmmc)
 
+public:
+    bool uniqueChipIdReady() const { return uniqueChipIdValid; }
+    uint64_t uniqueChipIdValue() const { return uniqueChipId; }
+
+private:
     volatile uint32_t *regs = nullptr;
     IOLock *ioLock = nullptr;
     IOMemoryDescriptor *regMd = nullptr;
@@ -117,6 +125,9 @@ class W201dsEmmc : public IOBlockStorageDevice {
     uint32_t ocr = 0;
     uint64_t cardSectors = 0;
     bool cardUp = false;
+    uint8_t cardCid[16] = {};
+    uint64_t uniqueChipId = 0;
+    bool uniqueChipIdValid = false;
 
     inline uint8_t  r8 (uint32_t o) const { return *(volatile uint8_t  *)((volatile uint8_t *)regs + o); }
     inline uint16_t r16(uint32_t o) const { return *(volatile uint16_t *)((volatile uint8_t *)regs + o); }
@@ -143,6 +154,21 @@ class W201dsEmmc : public IOBlockStorageDevice {
             line += 64;
         }
         __asm__ volatile("dsb sy" ::: "memory");
+    }
+
+    void publishUniqueChipId()
+    {
+        if (!uniqueChipIdValid) return;
+        IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+        if (!chosen) {
+            printf("W201dsEmmc: /chosen unavailable for runtime unique-chip-id\n");
+            return;
+        }
+        OSData *data = OSData::withBytes(&uniqueChipId, sizeof(uniqueChipId));
+        bool ok = data && chosen->setProperty("unique-chip-id", data);
+        if (data) data->release();
+        chosen->release();
+        printf("W201dsEmmc: runtime unique-chip-id %s\n", ok ? "published" : "not published");
     }
 
     static uint32_t crc32(const uint8_t *p, uint32_t len) {
@@ -413,7 +439,33 @@ class W201dsEmmc : public IOBlockStorageDevice {
         }
         if ((ocr & 0x80000000u) == 0) return false;
 
-        if (!cmdOk(cmdNoData(0x0209, 0))) return false; // CMD2
+        uint32_t st2 = cmdNoData(0x0209, 0); // CMD2 (R2, 128-bit CID)
+        if (!cmdOk(st2)) return false;
+        bool cidAny = false;
+        for (int i = 0; i < 4; i++) {
+            uint32_t word = r32(SDHCI_RESPONSE + 4 * i);
+            if (word) cidAny = true;
+            cardCid[i * 4 + 0] = (uint8_t)(word >> 24);
+            cardCid[i * 4 + 1] = (uint8_t)(word >> 16);
+            cardCid[i * 4 + 2] = (uint8_t)(word >> 8);
+            cardCid[i * 4 + 3] = (uint8_t)word;
+        }
+        if (cidAny) {
+            uint64_t hash = 0xcbf29ce484222325ull;
+            for (unsigned i = 0; i < sizeof(cardCid); i++) {
+                hash ^= cardCid[i];
+                hash *= 0x100000001b3ull;
+            }
+            if (hash) {
+                uniqueChipId = hash;
+                uniqueChipIdValid = true;
+                printf("W201dsEmmc: runtime unique chip id derived from CID (%04x)\n",
+                       (unsigned)(hash >> 48));
+                publishUniqueChipId();
+            }
+        } else {
+            printf("W201dsEmmc: CMD2 returned no CID; runtime unique chip id unavailable\n");
+        }
         rca = 0x0001u;
         if (!cmdOk(cmdNoData(0x031A, ((uint32_t)rca) << 16))) return false; // CMD3
         if (!cmdOk(cmdNoData(0x0909, ((uint32_t)rca) << 16))) return false; // CMD9
@@ -731,6 +783,12 @@ bool W201dsEmmc::start(IOService *provider) {
 
 extern "C" IOService *w201ds_emmc_create(void) {
     return new W201dsEmmc;
+}
+
+extern "C" uint64_t w201ds_device_unique_id(void)
+{
+    if (!gEmmcHost || !gEmmcHost->uniqueChipIdReady()) return 0;
+    return gEmmcHost->uniqueChipIdValue();
 }
 
 // ---- Upstream macOS 27.3 owner-mount & persistent Data store hooks ----
