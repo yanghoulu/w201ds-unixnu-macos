@@ -1,0 +1,75 @@
+name: Build W201DS Metal userland (experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode:
+        description: Xcode version on macos-26
+        required: true
+        default: "26.6"
+      e5_commit:
+        description: Pinned Enceka/UniXNU-e5 source-input commit
+        required: true
+        default: "4643951c8de27ee0a8f4291db4acdca7a46186b7"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+jobs:
+  build-native-metal-bridge:
+    name: Prepare e5 GPU sources and build NativeMetalBridge for macOS arm64
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode || '26.6' }}.app/Contents/Developer
+    steps:
+      - name: Checkout W201DS board repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Checkout pinned Enceka/UniXNU-e5 input manifest
+        working-directory: ${{ github.workspace }}
+        run: |
+          git init e5
+          git -C e5 remote add origin https://github.com/Enceka/UniXNU-e5.git
+          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit }}"
+          git -C e5 checkout --detach FETCH_HEAD
+          git -C e5 log -1 --oneline
+
+      - name: Install LLVM, Rust 1.98, and macOS target
+        run: |
+          brew install llvm
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup target add aarch64-apple-darwin --toolchain 1.98.0
+          export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+          llvm-as --version | head -1
+          cargo +1.98.0 --version
+
+      - name: Prepare patched e5 GPU sources
+        run: |
+          python3 e5/scripts/prepare-e5-gpu-sources.py \
+            --output "$RUNNER_TEMP/e5-sources" \
+            | tee "$RUNNER_TEMP/e5-sources.json"
+
+      - name: Build macOS arm64 NativeMetalBridge
+        env:
+          E5_REPO: ${{ github.workspace }}/e5
+          LLVM_AS: /opt/homebrew/opt/llvm/bin/llvm-as
+        run: |
+          bash device/metal/build-native-bridge.sh \
+            "$RUNNER_TEMP/e5-sources" \
+            "$RUNNER_TEMP/native-metal-bridge-build"
+
+      - name: Upload NativeMetalBridge static library
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-native-metal-bridge-macos
+          path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
+          if-no-files-found: error
