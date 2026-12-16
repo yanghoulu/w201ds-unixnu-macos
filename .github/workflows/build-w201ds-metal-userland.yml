@@ -1,6 +1,11 @@
 name: Build W201DS Metal userland (experimental)
 
 on:
+  push:
+    branches: [w201ds-mali-driver]
+    paths:
+      - 'metal/**'
+      - '.github/workflows/build-w201ds-metal-userland.yml'
   workflow_dispatch:
     inputs:
       xcode:
