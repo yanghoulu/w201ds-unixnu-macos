@@ -34,6 +34,7 @@
 #include <pexpert/pexpert.h>
 #include <ptrauth.h>
 #include <kern/debug.h>
+#include <kern/thread.h>
 #include "GopDisplayTraits.h"
 #include "OriginalLegacyFramebufferABI.h"
 
@@ -371,6 +372,13 @@ extern "C" void native_legacy_parent_create_default_surface(void *display)
  * provider directly, but the other two still look through the family pointer
  * and saw null on pl46. */
 static IOService *gGopProvider;
+/* A pl95 wait inside native_tb710fu_gop_display_start() blocked the services
+ * startup thread before root mount/kextd could provide IOSurfaceRoot, so every
+ * attempt observed IOSurfaceRoot=0 and the display was never registered. The
+ * registration is now handed to this worker: the boot returns to userland, and
+ * the worker keeps retrying while root mount/kextd/late kext loading proceeds. */
+static IOService *gDeferredDisplay;
+static IOService *gDeferredResources;
 
 static IOService *allocate_gop_provider()
 {
@@ -528,16 +536,15 @@ static void attach_gop_device_tree(IOService *provider)
  * registration rather than proceeding without a surface root. */
 static bool wait_for_surface_root(void)
 {
-    /* gop-wait=<n> stretches the root-mount/kextd race for a boot test without
-     * another kernel rebuild. Each attempt is up to 5 s match + 1 s pause.
-     * The ceiling stays well below the PM watchdog budget because the caller
-     * now runs after the battery probe, which clears that watchdog early. */
-    uint32_t configuredAttempts = 6;
+    /* gop-wait=<n> controls the worker's retry budget. The worker no longer
+     * blocks the boot thread, so a long budget is safe; the boot can proceed to
+     * root mount/kextd while this thread keeps looking for the service. */
+    uint32_t configuredAttempts = 60;
     PE_parse_boot_argn("gop-wait", &configuredAttempts, sizeof(configuredAttempts));
     if (configuredAttempts < 1u) {
         configuredAttempts = 1u;
-    } else if (configuredAttempts > 30u) {
-        configuredAttempts = 30u;
+    } else if (configuredAttempts > 240u) {
+        configuredAttempts = 240u;
     }
     const unsigned attempts = (unsigned)configuredAttempts;
     printf("TB710FU GopDisplay: surface-root wait attempts=%u\n", attempts);
@@ -576,6 +583,45 @@ static bool wait_for_surface_root(void)
         }
     }
     return false;
+}
+
+static void gopDisplayRegisterWorker(void *, wait_result_t)
+{
+    IOService *display = gDeferredDisplay;
+    IOService *resources = gDeferredResources;
+    gDeferredDisplay = nullptr;
+    gDeferredResources = nullptr;
+
+    printf("TB710FU GopDisplay: deferred registration thread started (display=%p)\n",
+           (void *)display);
+    if (!display) {
+        thread_terminate(current_thread());
+        return;
+    }
+    if (!wait_for_surface_root()) {
+        printf("TB710FU GopDisplay: IOSurfaceRoot unavailable after deferred retries, display not registered\n");
+        display->release();
+        if (resources) {
+            resources->release();
+        }
+        thread_terminate(current_thread());
+        return;
+    }
+
+    IOService *provider = gGopProvider;
+    printf("TB710FU GopDisplay: deferred start (provider=%p)\n", (void *)provider);
+    bool started = provider ? display->start(provider) : false;
+    printf("TB710FU GopDisplay: deferred start -> %d\n", started ? 1 : 0);
+    if (started) {
+        printf("TB710FU GopDisplay: deferred registerService\n");
+        display->registerService();
+        printf("TB710FU GopDisplay: deferred registered\n");
+    }
+    display->release();
+    if (resources) {
+        resources->release();
+    }
+    thread_terminate(current_thread());
 }
 
 extern "C" void native_tb710fu_gop_display_start(void)
@@ -754,26 +800,23 @@ extern "C" void native_tb710fu_gop_display_start(void)
         return;
     }
 
-    printf("TB710FU GopDisplay: waiting for IOSurfaceRoot\n");
-    if (!wait_for_surface_root()) {
-        /* pl95: never start()/registerService() with IOSurfaceRoot=0 - the
-         * display would publish attributes CoreDisplay cannot back with
-         * surfaces. Leave the provider attached (as every other failure path
-         * here does) and the display unregistered. */
-        printf("TB710FU GopDisplay: IOSurfaceRoot unavailable after retries, display not registered\n");
+    /* pl96: do not hold the services startup thread here. The previous
+     * synchronous 24-attempt run proved that root mount/kextd only progresses
+     * after this function returns, so IOSurfaceRoot can never appear while this
+     * thread waits. Transfer the display references to the worker and return. */
+    printf("TB710FU GopDisplay: deferring registration until IOSurfaceRoot is available\n");
+    gDeferredDisplay = display;
+    gDeferredResources = resources;
+    thread_t worker = nullptr;
+    kern_return_t kr = kernel_thread_start(gopDisplayRegisterWorker, nullptr, &worker);
+    if (kr != KERN_SUCCESS) {
+        gDeferredDisplay = nullptr;
+        gDeferredResources = nullptr;
+        printf("TB710FU GopDisplay: deferred thread start failed %d, display not registered\n", kr);
         display->release();
         resources->release();
         return;
     }
-
-    printf("TB710FU GopDisplay: start\n");
-    bool started = display->start(provider);
-    printf("TB710FU GopDisplay: start -> %d\n", started ? 1 : 0);
-    if (started) {
-        printf("TB710FU GopDisplay: registerService\n");
-        display->registerService();
-        printf("TB710FU GopDisplay: registered\n");
-    }
-    display->release();
-    resources->release();
+    printf("TB710FU GopDisplay: deferred registration thread queued\n");
+    thread_deallocate(worker);
 }
