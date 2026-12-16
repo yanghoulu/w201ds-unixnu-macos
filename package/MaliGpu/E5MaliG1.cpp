@@ -45,6 +45,7 @@ extern "C" unsigned int pmap_cache_attributes(ppnum_t);
 extern "C" void pmap_set_cache_attributes(ppnum_t, unsigned int);
 extern "C" boolean_t pmap_valid_page(ppnum_t);
 extern "C" vm_offset_t ml_static_ptovirt(vm_offset_t);
+extern "C" uint64_t mem_actual; /* xnu arm_init_sptm.c: highest physical address + 1 */
 #include <pexpert/pexpert.h>
 
 #include "E5MaliG1.hpp"
@@ -294,16 +295,28 @@ constexpr unsigned cacheWriteThrough = 0xb, cacheWriteCombine = 0x6;
 // This pinned E5 kernel has HAS_UCNORMAL_MEM=0: VM_WIMG_RT is device
 // uncached (CACHE_ATTRINDX_DISABLE), as used by original IOSurface buffers.
 constexpr unsigned cacheRealtime = 0x17;
-constexpr uint64_t base = 0x80000000ull;
-constexpr uint64_t top = 0x100000000ull;
-constexpr size_t count = (top - base) / 4096;
+constexpr uint64_t base = 0;
 struct Page { uint32_t references, previous; };
 static Page *pages;
 static IOLock *lock;
 static uint64_t active;
+static uint64_t top;
+static size_t count;
 static bool start() {
     if (!lock) lock = IOLockAlloc();
-    return lock != nullptr;
+    if (lock && !top) {
+        // e5's reference hardware used a fixed 2..4 GiB window.  W201DS
+        // (and any same-class device) can allocate IOSurface pages above
+        // 4 GiB; use XNU's runtime highest-physical-address+1 instead.
+        uint64_t limit = (mem_actual + 4095ull) & ~4095ull;
+        if (limit <= base) limit = 0x100000000ull;
+        top = limit;
+        count = (size_t)((top - base) >> 12);
+        note("E5WC RANGE base=%llx top=%llx count=%llu",
+             (unsigned long long)base, (unsigned long long)top,
+             (unsigned long long)count);
+    }
+    return lock != nullptr && count != 0;
 }
 static bool index(IOMemoryDescriptor *md, uint64_t offset, size_t *slot, ppnum_t *page,
                   IOByteCount *segmentBytes = nullptr) {
