@@ -1769,9 +1769,9 @@ tb710fu_shell_cat_newest(const char *dir, const char *prefix)
     }
     printf("E5CRASH: dir=%s prefix=%s matches=%u newest=%s\n",
            dir, prefix, matches, best);
-    const int bytes = tb710fu_shell_cat(path);
+    (void)tb710fu_shell_cat(path);
     (void)tb710fu_shell_tail(path);
-    return bytes;
+    return 0;
 }
 
 /* Remove one stale path from the Data volume.  unlink1() is the VFS pathname

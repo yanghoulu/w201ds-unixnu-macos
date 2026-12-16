@@ -4452,11 +4452,13 @@ static void e5MetalLogThread(void *, wait_result_t) {
         "/private/var/tmp/native-metal-stage3.txt",
         "/private/var/tmp/native-metal-stage3b.txt",
     };
+    note("E5LOG watcher armed path=%s delay=120s interval=15s tries=60", path);
+    IOSleep(120000);
+    // The first boot-Policy pass that mounts Data and installs the GPU addon
+    // runs after this thread starts; only now are the Data paths visible.
     for (size_t i = 0; i < sizeof(staleDiag) / sizeof(staleDiag[0]); ++i) {
         (void)tb710fu_shell_unlink(staleDiag[i]);
     }
-    note("E5LOG watcher armed path=%s delay=120s interval=15s tries=60", path);
-    IOSleep(120000);
     bool dumped = false;
     for (int i = 0; i < 60; ++i) {
         const int bytes = tb710fu_shell_tail(path);
@@ -4479,7 +4481,7 @@ static void e5MetalLogThread(void *, wait_result_t) {
         bool foundCrash = false;
         note("E5LOG no plugin log; reading WindowServer crash reports");
         for (size_t i = 0; i < sizeof(crashDirs) / sizeof(crashDirs[0]); ++i) {
-            if (tb710fu_shell_cat_newest(crashDirs[i], "WindowServer") >= 0) {
+            if (tb710fu_shell_cat_newest(crashDirs[i], "WindowServer") == 0) {
                 foundCrash = true;
             }
         }
