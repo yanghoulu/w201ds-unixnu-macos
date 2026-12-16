@@ -47,14 +47,49 @@ constexpr uint16_t kPmicModuleEn0      = 0x2008U;
 constexpr uint16_t kPmicRtcClkEn0      = 0x2010U;
 constexpr uint16_t kPmicFguVoltVal     = 0x0820U; // SC27XX_FGU_VOLTAGE
 constexpr uint16_t kPmicFguCurtVal     = 0x082CU; // SC27XX_FGU_CURRENT
+constexpr uint16_t kPmicFguCalib       = 0x0C4CU; // PMIC efuse calib@4 (fgu_calib, nvmem)
 constexpr uint16_t kPmicPowerPdHw      = 0x2020U;
 constexpr uint16_t kPmicPwrWrProt      = 0x23D0U;
 
-// W201DS factory FGU calibration from stock uboot_log: 4200 mV = 2962 -> 705 ADC/V, offset=0
-constexpr int32_t  kFguVol1000mVAdc    = 705;
+// FGU conversion factors. The per-device value comes from the PMIC efuse
+// fgu_calib cell (referenced by the board DT node fgu@800) and is read at
+// runtime. The resistance values are board-level and named by the W201DS DT:
+// sprd,calib-resistance-micro-ohms = 4850 and the SC27XX ideal 20 mOhm.
+constexpr int32_t  kFguIdealResistanceUOhm = 20000;
+constexpr int32_t  kFguCalibResistanceUOhm = 4850;
 constexpr int32_t  kFguCurBase         = 0x2000;
-constexpr int32_t  kFguCur1000mAAdc    = 287; // ~3.48 mA/LSB for 10mOhm sense resistor
+constexpr int32_t  kFguVolFallback     = 700;  // conservative nominal fallback
+constexpr int32_t  kFguCurFallback     = 679;  // 700 * 4 * 4850 / 20000
+int32_t            gFguVol1000mVAdc    = kFguVolFallback;
+int32_t            gFguCur1000mAAdc    = kFguCurFallback;
+bool               gFguCalibLoaded     = false;
 constexpr uint32_t kDesignCapacityMah  = 7670U;
+
+void loadFguCalibration()
+{
+    if (gFguCalibLoaded) {
+        return;
+    }
+    gFguCalibLoaded = true;
+    uint16_t raw = w201ds_adi_read16(kPmicFguCalib);
+    int32_t calib = static_cast<int32_t>(raw & 0x01FFU);
+    int32_t cal4200 = calib + 6963 - 4096 - 256;
+    int32_t vol = (cal4200 * 10 + 21) / 42;
+    int32_t cur = (vol * 4 * kFguCalibResistanceUOhm +
+                   kFguIdealResistanceUOhm / 2) / kFguIdealResistanceUOhm;
+    bool valid = (raw != 0xFFFFU) && (raw != 0U) && (cal4200 > 0) &&
+                 (vol > 0) && (cur > 0);
+    if (valid) {
+        gFguVol1000mVAdc = vol;
+        gFguCur1000mAAdc = cur;
+    } else {
+        gFguVol1000mVAdc = kFguVolFallback;
+        gFguCur1000mAAdc = kFguCurFallback;
+    }
+    printf("W201DS Battery: FGU calib raw=%04x cal4200=%d vol1000=%d cur1000=%d%s\n",
+           (unsigned)raw, cal4200, gFguVol1000mVAdc, gFguCur1000mAAdc,
+           valid ? "" : " (fallback)");
+}
 
 // Exact 21-point OCV table from W201DS DTB /battery ocv-capacity-table-0
 struct OcvPoint {
@@ -219,6 +254,9 @@ class W201dsBattery : public IOPMPowerSource {
 
     void sampleAndPublish()
     {
+        if (!gFguCalibLoaded) {
+            loadFguCalibration();
+        }
         uint16_t rawV = w201ds_adi_read16(kPmicFguVoltVal);
         uint16_t rawI = w201ds_adi_read16(kPmicFguCurtVal);
         if (rawV == 0xFFFFU || rawV == 0) {
@@ -226,14 +264,14 @@ class W201dsBattery : public IOPMPowerSource {
             return;
         }
 
-        int32_t mv = (static_cast<int32_t>(rawV) * 1000) / kFguVol1000mVAdc;
+        int32_t mv = (static_cast<int32_t>(rawV) * 1000) / gFguVol1000mVAdc;
         if (mv < 2800 || mv > 4600) {
             w201ds_battery_stats[7] = w201ds_battery_stats[7] + 1;
             return;
         }
         int32_t ma = 0;
         if (rawI != 0xFFFFU) {
-            ma = ((static_cast<int32_t>(rawI) - kFguCurBase) * 1000) / kFguCur1000mAAdc;
+            ma = ((static_cast<int32_t>(rawI) - kFguCurBase) * 1000) / gFguCur1000mAAdc;
         }
 
         bool extConnected = (ma > 50);

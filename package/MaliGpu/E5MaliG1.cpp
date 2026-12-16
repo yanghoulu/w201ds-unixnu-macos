@@ -247,6 +247,9 @@ volatile uint64_t e5_mali_g1_last_fault_code = 0, e5_mali_g1_last_fault_addr = 0
 
 OSDefineMetaClassAndStructors(E5MaliG1, IOService)
 
+static uint32_t gGpuDvfsIndex = kDvfsIndexDefault;
+static bool gGpuDvfsIndexSet = false;
+
 static void readBootArgs() {
     PE_parse_boot_argn("e5-mali-g1", &E5MaliG1::bootEnable_, sizeof(uint32_t));
     PE_parse_boot_argn("e5-mali-g1-clk-legacy", &E5MaliG1::bootLegacyClk_, sizeof(uint32_t));
@@ -260,6 +263,15 @@ static void readBootArgs() {
     PE_parse_boot_argn("e5-mali-g1-selftest-slot", &gSelftestSlot, sizeof(gSelftestSlot));
     if (gSelftestSlot > 2) gSelftestSlot = 2;
     PE_parse_boot_argn("e5-mali-g1-clear-variant", &gClearVariant, sizeof(gClearVariant));
+    // The W201DS gpu-bin eFuse is not exposed by this kernel's storage/DT
+    // stack yet. Keep the conservative 384 MHz board default unless the
+    // installer supplies a per-device index (OPP table has 7 entries).
+    uint32_t dvfsIndex = 0;
+    if (PE_parse_boot_argn("e5-mali-g1-dvfs-index", &dvfsIndex, sizeof(dvfsIndex)) &&
+        dvfsIndex <= 6) {
+        gGpuDvfsIndex = dvfsIndex;
+        gGpuDvfsIndexSet = true;
+    }
 }
 
 // Track imported physical pages without retyping their CPU mappings. Shared
@@ -701,9 +713,13 @@ bool E5MaliG1::platformPowerOn() {
         IODelay(10);
         note("E5MALI1 legacy clk writes applied (0x4/0x8/0xc)");
     }
-    // D3/D4: hardware DVFS handshake + index 3 (384 MHz).
+    // D3/D4: hardware DVFS handshake + selected OPP. The default is the
+    // conservative 384 MHz board entry; a per-device value can be supplied at
+    // install time by boot arg because gpu-bin is not read here.
     sysconRmw(dvfs_, kDvfsFreqUpd, kDvfsFreqUpdMask, 1);
-    sysconRmw(dvfs_, kDvfsIndexCfg, kDvfsIndexMask, kDvfsIndexDefault);
+    note("E5MALI1 GPU OPP index=%u (%s)", gGpuDvfsIndex,
+         gGpuDvfsIndexSet ? "boot-arg supplied" : "conservative board default, gpu-bin not read");
+    sysconRmw(dvfs_, kDvfsIndexCfg, kDvfsIndexMask, gGpuDvfsIndex);
     e5_mali_g1_status |= 1;   // powered
     note("E5MALI1 platform up: pmic201c=%08x top=%08x",
          e5_pmic_peek(kPmicDcdcGpuPd), pmu_[kPmuTopState / 4]);

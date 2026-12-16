@@ -188,6 +188,12 @@ jobs:
           mcopy -o -i "$PAYLOAD" ::/EFI/UniXNU/Payloads/kernel.macho.adt "$GITHUB_WORKSPACE/dist/kernel_patched.macho.adt"
           ls -lh "$GITHUB_WORKSPACE/dist"
 
+      - name: Check generic image inputs
+        run: |
+          python3 "$GITHUB_WORKSPACE/device/scripts/check-w201ds-generic.py" \
+            --adt "$GITHUB_WORKSPACE/dist/kernel_patched.macho.adt" \
+            --expect-seed "${{ inputs.unique_chip_id || '0000000000000001' }}"
+
       - name: Upload Stage 5A-2 payload artifact (1-day retention, deleted after local download)
         uses: actions/upload-artifact@v4
         with:
