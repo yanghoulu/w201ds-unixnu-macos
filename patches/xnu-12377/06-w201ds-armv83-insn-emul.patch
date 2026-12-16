@@ -235,13 +235,13 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		add_saved_state_pc(state, 4);
 +		return true;
 +	}
-+	/* FEAT_DIT: MRS Xt, DIT / MSR DIT, Xt / MSR DIT, #imm */
++	/* FEAT_DIT: MRS Xt, DIT / MSR DIT, Xt / MSR DIT, #imm; keep MSR TCO, #imm */
 +	if ((w & 0xffffffe0U) == 0xd53b42a0U) {
 +		w201ds_set_reg_signed(state, w & 31U, 0, false);
 +		add_saved_state_pc(state, 4);
 +		return true;
 +	}
-+	if ((w & 0xffffffe0U) == 0xd51b42a0U || (w & 0xfffff0ffU) == 0xd503409fU) {
++	if ((w & 0xffffffe0U) == 0xd51b42a0U || (w & 0xfffff0ffU) == 0xd503405fU || (w & 0xfffff0ffU) == 0xd503409fU) {
 +		add_saved_state_pc(state, 4);
 +		return true;
 +	}
