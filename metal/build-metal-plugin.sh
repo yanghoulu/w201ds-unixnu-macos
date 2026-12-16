@@ -26,6 +26,20 @@ TARGET="${METAL_PLUGIN_TARGET:-arm64-apple-macos26.0}"
 [ -f "$FRONTEND_SRC" ] || { echo "missing e5 frontend: $FRONTEND_SRC" >&2; exit 1; }
 [ -f "$BRIDGE" ] || { echo "missing bridge: $BRIDGE" >&2; exit 1; }
 
+# The upstream frontend carries iOS 16.5-SDK compatibility declarations.  The
+# macOS 26/27 SDK already defines MTLLanguageVersion3_1 as an enum; redeclaring
+# it as a static const breaks the macOS build.  Drop only that outdated copy;
+# MTLBindingAccess is a same-type typedef and is harmless.
+python3 - "$FRONTEND_SRC" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "static const MTLLanguageVersion MTLLanguageVersion3_1 = (MTLLanguageVersion)((3 << 16) | 1);\n"
+if old in s:
+    p.write_text(s.replace(old, "", 1))
+    print("removed iOS-16.5 MTLLanguageVersion3_1 compatibility declaration")
+PY
+
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 CLANGXX="$(xcrun --sdk macosx --find clang++)"
 BUNDLE="$OUT/NativeE5Metal.bundle"

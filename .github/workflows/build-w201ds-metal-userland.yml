@@ -74,6 +74,13 @@ jobs:
             "$RUNNER_TEMP/e5-sources" \
             "$RUNNER_TEMP/native-metal-bridge-build"
 
+      - name: Upload NativeMetalBridge static library
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-native-metal-bridge-macos
+          path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
+          if-no-files-found: error
+
       - name: Build macOS NativeE5Metal bundle
         run: |
           bash device/metal/build-metal-plugin.sh \
@@ -81,13 +88,6 @@ jobs:
             "$RUNNER_TEMP/e5-sources" \
             "$RUNNER_TEMP/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a" \
             "$RUNNER_TEMP/native-e5-metal-bundle"
-
-      - name: Upload NativeMetalBridge static library
-        uses: actions/upload-artifact@v4
-        with:
-          name: w201ds-native-metal-bridge-macos
-          path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
-          if-no-files-found: error
 
       - name: Upload NativeE5Metal bundle
         uses: actions/upload-artifact@v4

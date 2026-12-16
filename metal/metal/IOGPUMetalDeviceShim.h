@@ -16,6 +16,7 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <IOKit/IOKitLib.h>
 #include <atomic>
+#include <initializer_list>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
