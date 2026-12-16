@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Build the macOS NativeE5Metal.bundle from the e5-patched MaliMetal frontend
+# and the native metal2vulkan bridge.  The optional fifth argument is the e5
+# PanVK ICD (libvulkan_panfrost.dylib); when present it is embedded next to
+# the bundle executable.
+#
+# Usage:
+#   build-metal-plugin.sh <e5-repo> <prepared-e5-sources> <bridge.a> <out-dir> [icd]
+set -euo pipefail
+
+E5_REPO="${1:?usage: $0 <e5-repo> <prepared-e5-sources> <bridge.a> <out-dir> [icd]}"
+E5_SOURCES="${2:?usage: $0 <e5-repo> <prepared-e5-sources> <bridge.a> <out-dir> [icd]}"
+BRIDGE="${3:?usage: $0 <e5-repo> <prepared-e5-sources> <bridge.a> <out-dir> [icd]}"
+OUT="${4:?usage: $0 <e5-repo> <prepared-e5-sources> <bridge.a> <out-dir> [icd]}"
+ICD="${5:-}"
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN_DIR="$HERE/metal"
+MALI_METAL="${MALI_METAL:-$E5_SOURCES/mali_metal}"
+FRONTEND_DIR="$MALI_METAL/metal-plugin/frontend"
+FRONTEND_SRC="$FRONTEND_DIR/NativeBridgeMetalFrontend.mm"
+PLUGIN_SRC="$PLUGIN_DIR/NativeE5MetalPlugin.mm"
+TARGET="${METAL_PLUGIN_TARGET:-arm64-apple-macos26.0}"
+
+[ -f "$PLUGIN_SRC" ] || { echo "missing adapted plugin: $PLUGIN_SRC" >&2; exit 1; }
+[ -f "$FRONTEND_SRC" ] || { echo "missing e5 frontend: $FRONTEND_SRC" >&2; exit 1; }
+[ -f "$BRIDGE" ] || { echo "missing bridge: $BRIDGE" >&2; exit 1; }
+
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+CLANGXX="$(xcrun --sdk macosx --find clang++)"
+BUNDLE="$OUT/NativeE5Metal.bundle"
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE/Contents/MacOS"
+
+COMMON=(
+  -target "$TARGET" -isysroot "$SDKROOT" -O2 -g0 -std=c++17 -fobjc-arc
+  -Wall -Wextra -Wno-deprecated-declarations -Wno-unused-parameter
+  -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable
+  -DNATIVE_E5_KERNEL_CACHE_SYNC=1 -DNATIVE_E5_UI_TRACE=1
+  -I"$PLUGIN_DIR" -I"$FRONTEND_DIR" -I"$MALI_METAL/metal-plugin/bridge"
+  -I"$E5_REPO/scripts/gpu"
+)
+LINK=(
+  -bundle -Wl,-undefined,dynamic_lookup -Wl,-dead_strip
+  -Wl,-adhoc_codesign
+)
+FRAMEWORKS=(
+  -framework Foundation -framework Metal -framework IOSurface
+  -framework IOKit -framework CoreFoundation -framework CoreGraphics
+  -framework QuartzCore -lobjc -lc++
+)
+
+"$CLANGXX" "${COMMON[@]}" "${LINK[@]}" \
+  -x objective-c++ "$PLUGIN_SRC" "$FRONTEND_SRC" -x none "$BRIDGE" \
+  "${FRAMEWORKS[@]}" -o "$BUNDLE/Contents/MacOS/NativeE5Metal"
+
+cp "$PLUGIN_DIR/Info.plist" "$BUNDLE/Contents/Info.plist"
+if [ -n "$ICD" ]; then
+    [ -f "$ICD" ] || { echo "missing ICD: $ICD" >&2; exit 1; }
+    cp "$ICD" "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib"
+fi
+
+codesign --force --sign - --identifier com.e5.NativeE5Metal \
+    "$BUNDLE/Contents/MacOS/NativeE5Metal"
+if [ -n "$ICD" ]; then
+    codesign --force --sign - --identifier com.e5.NativeE5Metal.icd \
+        "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib"
+fi
+
+echo "Built $BUNDLE"
+ls -l "$BUNDLE/Contents/MacOS"
+codesign --display --verbose=4 "$BUNDLE/Contents/MacOS/NativeE5Metal" 2>&1 | \
+    sed -n '1,6p' || true

@@ -5,6 +5,8 @@ on:
     branches: [w201ds-mali-driver]
     paths:
       - 'metal/build-native-bridge.sh'
+      - 'metal/build-metal-plugin.sh'
+      - 'metal/metal/**'
       - '.github/workflows/build-w201ds-metal-userland.yml'
   workflow_dispatch:
     inputs:
@@ -72,9 +74,24 @@ jobs:
             "$RUNNER_TEMP/e5-sources" \
             "$RUNNER_TEMP/native-metal-bridge-build"
 
+      - name: Build macOS NativeE5Metal bundle
+        run: |
+          bash device/metal/build-metal-plugin.sh \
+            "$GITHUB_WORKSPACE/e5" \
+            "$RUNNER_TEMP/e5-sources" \
+            "$RUNNER_TEMP/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a" \
+            "$RUNNER_TEMP/native-e5-metal-bundle"
+
       - name: Upload NativeMetalBridge static library
         uses: actions/upload-artifact@v4
         with:
           name: w201ds-native-metal-bridge-macos
           path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
+          if-no-files-found: error
+
+      - name: Upload NativeE5Metal bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-native-e5-metal-bundle
+          path: ${{ runner.temp }}/native-e5-metal-bundle/NativeE5Metal.bundle
           if-no-files-found: error
