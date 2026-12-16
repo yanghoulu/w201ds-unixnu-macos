@@ -40,10 +40,8 @@ export AR="${AR:-/usr/bin/ar}"
 mkdir -p "$OUT/deps/include" "$OUT/deps/lib/pkgconfig" "$OUT/logs"
 
 TARGET_TRIPLE="arm64e-apple-macos${MACOSX_DEPLOYMENT_TARGET}"
+HOST_TRIPLE="arm64-apple-macos${MACOSX_DEPLOYMENT_TARGET}"
 CLANG="$(xcrun --find clang)"
-export CFLAGS="${CFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
-export CXXFLAGS="${CXXFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
-export LDFLAGS="${LDFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
 
 # ---------------------------------------------------------------------------
 # e5-drmuapi: the Mesa e5 KMD's DRM replacement (public e5 darwin-compat).
@@ -51,7 +49,7 @@ export LDFLAGS="${LDFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
 cp "$E5_REPO/scripts/gpu/E5MaliG1Abi.h" "$OUT/deps/include/"
 cp "$E5_REPO/scripts/gpu/E5MaliG1Ext.h" "$OUT/deps/include/"
 cp "$E5_REPO/scripts/gpu/darwin-compat/include/xf86drm.h" "$OUT/deps/include/"
-"$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDKROOT" -O2 -fPIC \
+"$CLANG" -target "$HOST_TRIPLE" -isysroot "$SDKROOT" -O2 -fPIC \
     -I"$OUT/deps/include" -I"$MESA_SRC/include" \
     -c "$E5_REPO/scripts/gpu/darwin-compat/drm_unavailable.c" \
     -o "$OUT/deps/drm_unavailable.o"
@@ -105,6 +103,18 @@ for tool in mesa_clc vtn_bindgen2 panfrost_compile; do
         exit 1
     fi
 done
+
+# Homebrew LLVM and the other host dependencies only ship arm64 slices, so
+# the host tools must stay arm64.  Rebuild the e5-drmuapi stub for the arm64e
+# target pass; the target driver is loaded by the arm64e WindowServer.
+"$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDKROOT" -O2 -fPIC \
+    -I"$OUT/deps/include" -I"$MESA_SRC/include" \
+    -c "$E5_REPO/scripts/gpu/darwin-compat/drm_unavailable.c" \
+    -o "$OUT/deps/drm_unavailable.o"
+"$AR" rcs "$OUT/deps/lib/libe5-drmuapi.a" "$OUT/deps/drm_unavailable.o"
+export CFLAGS="${CFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
+export CXXFLAGS="${CXXFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
+export LDFLAGS="${LDFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
 
 # ---------------------------------------------------------------------------
 # Target pass: e5-manifest options, using the host tools as system tools.
