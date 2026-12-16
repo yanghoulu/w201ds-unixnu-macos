@@ -1774,6 +1774,19 @@ tb710fu_shell_cat_newest(const char *dir, const char *prefix)
     return bytes;
 }
 
+/* Remove one stale path from the Data volume.  unlink1() is the VFS pathname
+ * deletion entry point used by the BSD unlink syscall; UIO_SYSSPACE means the
+ * pointer is a kernel string. */
+extern int unlink1(vfs_context_t, vnode_t, user_addr_t, enum uio_seg, int);
+int
+tb710fu_shell_unlink(const char *path)
+{
+    const int error = unlink1(vfs_context_kernel(), NULLVP,
+                              (user_addr_t)(uintptr_t)path, UIO_SYSSPACE, 0);
+    printf("E5CLEAN: unlink %s -> %d\n", path, error);
+    return error;
+}
+
 /* size/mode/uid/gid/type without opening the file: VNOP_GETATTR is allowed to
  * come without a preceding open, which keeps this usable on directories and on
  * paths the caller may not write. */int

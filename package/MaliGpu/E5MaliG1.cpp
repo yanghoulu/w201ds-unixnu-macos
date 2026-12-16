@@ -74,6 +74,7 @@ extern "C" int tb710fu_shell_tail(const char *args);
 extern "C" int tb710fu_shell_cat(const char *path);
 extern "C" int tb710fu_shell_ls(const char *path);
 extern "C" int tb710fu_shell_cat_newest(const char *dir, const char *prefix);
+extern "C" int tb710fu_shell_unlink(const char *path);
 static void e5MaybeStartMetalLog();
 
 // ---------------------------------------------------------------------------
@@ -4442,6 +4443,18 @@ static void e5MaliG1SelftestThread(void *ctx, wait_result_t) {
 // Gate is off by default and has no board-specific data.
 static void e5MetalLogThread(void *, wait_result_t) {
     static const char path[] = "/private/var/tmp/NativeE5Metal.log";
+    static const char *const staleDiag[] = {
+        "/Library/LaunchDaemons/org.unixnu.NativeMetalDiag.plist",
+        "/Library/LaunchAgents/org.unixnu.NativeMetalDiagAgent.plist",
+        "/private/var/ngpu/bin/native-metal-diag.sh",
+        "/private/var/tmp/native-metal-stage1.txt",
+        "/private/var/tmp/native-metal-plugin.txt",
+        "/private/var/tmp/native-metal-stage3.txt",
+        "/private/var/tmp/native-metal-stage3b.txt",
+    };
+    for (size_t i = 0; i < sizeof(staleDiag) / sizeof(staleDiag[0]); ++i) {
+        (void)tb710fu_shell_unlink(staleDiag[i]);
+    }
     note("E5LOG watcher armed path=%s delay=120s interval=15s tries=60", path);
     IOSleep(120000);
     bool dumped = false;
