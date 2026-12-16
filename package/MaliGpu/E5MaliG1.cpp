@@ -68,6 +68,11 @@ extern "C" int e5_gpu_user_probe_image(const uint8_t **bytes, uint64_t *size) {
 
 using namespace E5MaliG1Regs;
 static void e5_publish_metal(IOService *gpu);
+// Read-only VFS helpers in package/BootWatchdogPolicy.c (same kernel).  They
+// were written for a sleeping kernel-thread worker and use vfs_context_kernel.
+extern "C" int tb710fu_shell_tail(const char *args);
+extern "C" int tb710fu_shell_cat(const char *path);
+static void e5MaybeStartMetalLog();
 
 // ---------------------------------------------------------------------------
 // External kernel interfaces (same archive / conventions as the E5Tlsc6x
@@ -498,6 +503,7 @@ bool E5MaliG1::start(IOService *provider) {
          mmuFeatures_, numSlots_);
     registerService();
     e5_publish_metal(this);
+    e5MaybeStartMetalLog();
     scheduleSelftest();
     return true;
 }
@@ -4424,6 +4430,45 @@ static void e5MaliG1SelftestThread(void *ctx, wait_result_t) {
     note("E5MALIS done");
     d->selftestFinished();
     thread_terminate(current_thread());
+}
+
+// Diagnostic-only: with w201ds-e5log=1, surface the userspace Metal plugin's
+// log through the USB serial console. The plugin writes it on Data at
+// /private/var/tmp/NativeE5Metal.log from windowserver; userland/launchd
+// delivery to the ESP failed in earlier builds. The existing VFS helpers use
+// vfs_context_kernel(), so they are safe from this bare kernel thread.
+// Gate is off by default and has no board-specific data.
+static void e5MetalLogThread(void *, wait_result_t) {
+    static const char path[] = "/private/var/tmp/NativeE5Metal.log";
+    note("E5LOG watcher armed path=%s delay=120s interval=15s tries=20", path);
+    IOSleep(120000);
+    bool dumped = false;
+    for (int i = 0; i < 20; ++i) {
+        const int bytes = tb710fu_shell_tail(path);
+        if (bytes > 0 && !dumped) {
+            dumped = true;
+            (void)tb710fu_shell_cat(path);
+        }
+        if (i + 1 < 20) IOSleep(15000);
+    }
+    note("E5LOG watcher done dumped=%d", dumped ? 1 : 0);
+    thread_terminate(current_thread());
+}
+
+static void e5MaybeStartMetalLog() {
+    static bool started;
+    if (started) return;
+    started = true;
+    unsigned enabled = 0;
+    if (!PE_parse_boot_argn("w201ds-e5log", &enabled, sizeof(enabled)) || enabled != 1) return;
+    thread_t thread = nullptr;
+    const kern_return_t rc = kernel_thread_start(&e5MetalLogThread, nullptr, &thread);
+    if (rc != KERN_SUCCESS) {
+        note("E5LOG thread spawn rc=%d", (int)rc);
+        return;
+    }
+    if (thread) thread_deallocate(thread);
+    note("E5LOG thread started");
 }
 
 void E5MaliG1::scheduleSelftest() {
