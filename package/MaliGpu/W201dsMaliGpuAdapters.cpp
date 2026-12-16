@@ -4,10 +4,10 @@
 // These glue the e5 driver to W201DS-owned primitives:
 //   - PMIC ADI access comes from W201dsBattery.cpp.
 //   - GIC SPI attachment comes from the W201DS ArmCpu component. Upstream
-//     ArmCpu exposes attach/mask, while e5's copy exposes a masked-attach
-//     variant plus enable/detach/count. The wrappers below map those calls
-//     onto attach/mask. detach/count are best-effort until W201DS uses the
-//     e5 ArmCpu patch or adds the missing operations.
+//     ArmCpu exposes attach/mask (and now exports armcpu_spi_count), while
+//     e5's copy exposes a masked-attach variant plus enable/detach. The
+//     wrappers below map those calls onto attach/mask; detach remains
+//     best-effort, and count is taken directly from ArmCpu.
 //   - Display/input hooks return inert values; the first milestone is GPU
 //     register/MMU/submit bring-up, not framebuffer scanout.
 
@@ -83,9 +83,4 @@ extern "C" IOReturn armcpu_spi_detach(uint32_t intid, void *)
 {
     (void)armcpu_spi_mask(intid, true);
     return kIOReturnSuccess;
-}
-
-extern "C" uint64_t armcpu_spi_count(uint32_t)
-{
-    return 0;
 }
