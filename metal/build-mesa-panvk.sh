@@ -89,7 +89,8 @@ if ! "$MESON" setup "$OUT/host-build" "$MESA_SRC" \
     tail -40 "$OUT/logs/host-configure.log" >&2
     exit 1
 fi
-if ! "$NINJA" -C "$OUT/host-build" -j"$JAIL" install >"$OUT/logs/host-build.log" 2>&1; then
+if ! CCC_OVERRIDE_OPTIONS='# +-Wl,-undefined,dynamic_lookup' \
+    "$NINJA" -C "$OUT/host-build" -j"$JAIL" install >"$OUT/logs/host-build.log" 2>&1; then
     echo "host build failed" >&2
     tail -60 "$OUT/logs/host-build.log" >&2
     exit 1
@@ -115,7 +116,8 @@ if ! "$MESON" setup "$OUT/mesa-build" "$MESA_SRC" \
     tail -60 "$OUT/logs/mesa-configure.log" >&2
     exit 1
 fi
-if ! "$NINJA" -C "$OUT/mesa-build" -j"$JAIL" \
+if ! CCC_OVERRIDE_OPTIONS='# +-Wl,-undefined,dynamic_lookup' \
+    "$NINJA" -C "$OUT/mesa-build" -j"$JAIL" \
     src/panfrost/vulkan/libvulkan_panfrost.dylib >"$OUT/logs/mesa-build.log" 2>&1; then
     echo "target build failed" >&2
     tail -80 "$OUT/logs/mesa-build.log" >&2
