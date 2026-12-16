@@ -822,8 +822,9 @@ bool E5MaliG1::gpuInit() {
              gpuId_ >> 16, kExpectedGpuIdFamily);
         return false;
     }
-    if ((uint32_t)shaderPresent_ != kExpectedShaderMask)
-        note("E5MALI1 shader mask %llx differs from R198 0x5 — using as read",
+    if ((uint32_t)shaderPresent_ != kExpectedShaderMask &&
+        (uint32_t)shaderPresent_ != kExpectedShaderMaskW201DS)
+        note("E5MALI1 shader mask %llx differs from MC2 0x5 / MC4 0x50005 — using as read",
              (unsigned long long)shaderPresent_);
     numSlots_ = 0;
     for (uint32_t j = 0; j < kMaxSlots; ++j)
@@ -840,7 +841,7 @@ bool E5MaliG1::gpuInit() {
          (unsigned long long)l2Present_, (unsigned long long)tilerPresent_);
 
     // Core power-on with bounded ready waits (panfrost_gpu_power_on). The
-    // sparse shader mask is used verbatim (0x5 on this part).
+    // sparse shader mask is used verbatim (0x5 on MC2, 0x50005 on W201DS MC4).
     const uint32_t coreMask = (l2Present_ == 1) ? 0xffffffffu
                                                 : (uint32_t)(l2Present_ - 1);
     write32(GPU_L2_PWRON_LO, (uint32_t)l2Present_ & coreMask);
@@ -3032,10 +3033,12 @@ void E5MaliG1UserClient::runSelftest(uint32_t mask) {
                  info.abiMajor, info.abiMinor, info.gpuIdRaw,
                  (unsigned long long)info.shaderPresent, info.mmuFeatures,
                  info.asPresent, info.jsPresent);
+        const bool shaderKnown = info.shaderPresent == kExpectedShaderMask ||
+                                 info.shaderPresent == kExpectedShaderMaskW201DS;
         const bool ok = selftestStep(
             rc == kIOReturnSuccess && info.abiMajor == kE5MaliAbiMajor &&
             info.abiMinor == kE5MaliAbiMinor && info.gpuIdRaw == 0x90910010u &&
-            info.shaderPresent == 0x5ull, "VERSION", d);
+            shaderKnown, "VERSION", d);
         pass2 = pass2 && ok;
     }
 

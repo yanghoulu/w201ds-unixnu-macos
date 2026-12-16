@@ -197,7 +197,8 @@ constexpr uint64_t kAsMemattr =
 
 // Identity expectations (R198 + Android sysfs evidence)
 constexpr uint32_t kExpectedGpuIdFamily = 0x9091;   // >> 16 of GPU_ID
-constexpr uint32_t kExpectedShaderMask  = 0x5;      // sparse: cores 0 and 2
+constexpr uint32_t kExpectedShaderMask  = 0x5;      // e5 G57 MC2 sparse cores 0 and 2
+constexpr uint32_t kExpectedShaderMaskW201DS = 0x50005; // W201DS T760 G57 MC4 (4 shader cores)
 // TODO UNVERIFIED: GPU_MMU_FEATURES / AS_PRESENT / JS_PRESENT have never been
 // read on-target at the correct offsets (R198's CAP line mislabelled them);
 // the driver reads them at start and sanity-checks, but their exact values
