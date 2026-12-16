@@ -28,6 +28,7 @@ extern "C" IOService *native_aes_allocate(void);
 extern "C" void tb710fu_ethernet_probe(void);
 extern "C" void native_tb710fu_gop_display_start(void);
 extern "C" void w201ds_mali_probe(void);
+extern "C" int e5_mali_g1_start(void *providerService);
 extern "C" volatile uint32_t native_aes_kat_status;
 extern "C" volatile uint32_t native_aes_registered;
 extern "C" volatile uint32_t native_aes_interface_status;
@@ -299,6 +300,10 @@ extern "C" void native_tb710fu_services_start(void)
     w201ds_usb_probe();
     w201ds_touch_probe();
     w201ds_mali_probe();
+    /* Full imported Mali-G57 kernel service; inert unless the e5-mali-g1
+     * boot argument is present. The probe above remains the low-risk
+     * identity check until the full service is validated. */
+    e5_mali_g1_start(IOService::getPlatform());
 
     resources->release();
 }
