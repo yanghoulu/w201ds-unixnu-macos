@@ -1097,6 +1097,20 @@ extern "C" bool native_legacy_prepare_scanout(void)
  */
 static unsigned measureScanoutHz()
 {
+    /* The async registration path finally reaches NativeLegacyDisplay::start,
+     * whose publishDisplayAttributes() calls this function. The INTF frame
+     * counter read at kScanoutCtlBase (0xae01000) raises a synchronous external
+     * abort on W201DS (the value and the surrounding SM8650/caihong comments
+     * came from another display target). Allow a nominal rate to bypass the
+     * hardware probe while the correct T760 display-controller mapping is
+     * investigated; publishDisplayAttributes already clamps invalid rates. */
+    uint32_t forcedHz = 0;
+    if (PE_parse_boot_argn("scanout-hz", &forcedHz, sizeof(forcedHz)) && forcedHz) {
+        if (forcedHz > 240u) {
+            forcedHz = 120u;
+        }
+        return forcedHz;
+    }
     volatile uint32_t *ctl = scanoutCtl();
     if (!ctl) return 0;
     constexpr uint32_t kIntervals = 8;
