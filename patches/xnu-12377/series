@@ -10,3 +10,4 @@
 10-w201ds-macos-desiredvnodes.patch
 11-w201ds-watchdogd-critical-exit.patch
 12-w201ds-root-data-space.patch
+13-w201ds-usb-console-tap.patch

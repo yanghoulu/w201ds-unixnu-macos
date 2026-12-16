@@ -22,6 +22,7 @@ archives = [
   "build-w201ds-storage.py",
   "build-w201ds-macos27-services.py",
   "build-w201ds-gop-display.py",
+  "build-w201ds-usb-console.py",
 ]
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
 patch_series = [
