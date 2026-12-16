@@ -549,8 +549,9 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '            if(curHz!=60u && tb710fu_panel_switch_hz(60u)!=0){native_legacy_mode_observed(1,colorID,timingID,kIOReturnError);return kIOReturnError;}\n'
          '            tbTargetHz=60u;\n'
          '        } else {\n'
-         '            if(curHz!=120u && tb710fu_panel_switch_hz(120u)!=0){native_legacy_mode_observed(1,colorID,timingID,kIOReturnError);return kIOReturnError;}\n'
-         '            tbTargetHz=120u;\n'
+         '            const unsigned targetHz=tbBaseHz?tbBaseHz:((scanHz>=100u)?120u:scanHz);\n'
+         '            if(curHz!=targetHz && tb710fu_panel_switch_hz(targetHz)!=0){native_legacy_mode_observed(1,colorID,timingID,kIOReturnError);return kIOReturnError;}\n'
+         '            tbTargetHz=targetHz;\n'
          '        }\n'
          '        tbVsyncDiv=0;\n'
          '        uint32_t width=0,height=0;getDisplayDimensions(&width,&height);\n'
@@ -562,7 +563,9 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '    IOReturn getDigitalModeBlock(task_t,uint32_t block,uint32_t offset,\n'
          '        const uint64_t *,uint32_t parameterCount,uint8_t *output,size_t length) const override {\n'
          '        if(block!=65)return kIOReturnUnsupported;\n'
-         '        const uint32_t curTiming=(tbTargetHz==60u)?(kDisplayTimingID+1u):((tbTargetHz==144u)?(kDisplayTimingID+2u):kDisplayTimingID);\n'
+         '        uint32_t curTiming=kDisplayTimingID;\n'
+         '        if(tbTargetHz==144u)curTiming=kDisplayTimingID+2u;\n'
+         '        else if(tbTargetHz==60u && tbBaseHz!=60u)curTiming=kDisplayTimingID+1u;\n'
          '        uint32_t mode[11]={0,kDisplayColorID,curTiming};\n'
          '        if(offset!=0 || parameterCount!=0 || !output || length!=sizeof(mode))return kIOReturnBadArgument;\n'
          '        if(!primary || !bootMapping)return kIOReturnNotReady;\n'
@@ -618,7 +621,7 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        // for 120 Hz, so an advertised fast mode would be one the scanout cannot switch\n'
          '        // to. v68 published 144/120 Hz the same way and was reverted (0947822) after the\n'
          '        // IOMFB client received a mode change it never completed a swap on.\n'
-         '        unsigned advertise120=(native_legacy_scanout_hz()>60u)?1u:0u;PE_parse_boot_argn("tb710fu-edid-120hz",&advertise120,sizeof(advertise120));\n'),
+         '        unsigned advertise120=(native_legacy_scanout_hz()>=120u)?1u:0u;PE_parse_boot_argn("tb710fu-edid-120hz",&advertise120,sizeof(advertise120));\n'),
         ('        edid[8]=0x55;edid[9]=0xd8;            // manufacturer "UNX", as the display attributes\' ManufacturerID\n',
          '        edid[8]=0x30;edid[9]=0xae;            // manufacturer "LEN", matching TB710FU panel\n'),
         ("        static const uint8_t name[18]={0,0,0,0xfc,0,'U','n','i','X','N','U','\\n',' ',' ',' ',' ',' ',' '};\n",
@@ -662,7 +665,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '    bool publishDisplayAttributes(uint32_t width,uint32_t height) {\n'
          '        // Measured, so this follows the panel if the scanout is ever reprogrammed.\n'
          '        unsigned scanHz=native_legacy_scanout_hz();if(!scanHz || scanHz>240)scanHz=60;\n'
-         '        unsigned hz=(scanHz>=100u)?120u:scanHz;\n'),
+         '        unsigned hz=(scanHz>=100u)?120u:scanHz;\n'
+         '        tbBaseHz=(uint8_t)hz;\n'),
         ('        uint32_t hTotal=width+160,vTotal=height+23;\n',
          '        uint32_t hTotal=width+324,vTotal=height+260;\n'),
         ('        word(4,hTotal);word(8,width);word(12,32);word(16,80);word(20,48);word(28,1);\n',
@@ -811,6 +815,7 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
         ('    uint64_t vsyncInterval=0,vsyncNext=0;\n',
          '    uint64_t vsyncInterval=0,vsyncNext=0,lastVsync=0;\n'
          '    uint32_t tbTargetHz=0;\n'
+         '    uint8_t tbBaseHz=0;\n'
          '    uint8_t tbVsyncDiv=0;\n'),
         ('        unsigned hz=native_legacy_refresh_hz();\n'
          '        if(hz<=60 || hz>240)return true;\n'
