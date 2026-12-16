@@ -139,6 +139,7 @@ static uint32_t gPendingLength;
 static bool gNeedZlp;
 static uint32_t gEpoch;
 static uint64_t gBytesSent;
+static bool gNoDtr;
 
 static void
 w201ds_usb_console_service(void)
@@ -148,6 +149,13 @@ w201ds_usb_console_service(void)
 	size_t length;
 
 	E5UsbCdcPoll(&gCdc);
+	if (gNoDtr && gCdc.Configuration) {
+		// The W201DS Windows rdavcom driver opens the port with
+		// CdcControlLineState=0 and does not deliver CDC SET_CONTROL_LINE_STATE.
+		// Enabling the driver's CdcControlLineState breaks the rdavcom port open.
+		// Treat a configured device as DTR-ready in this diagnostic mode.
+		gCdc.ControlLines |= 1U;
+	}
 
 	if (!gCdc.Configuration) {
 		gPendingLength = 0;
@@ -204,7 +212,7 @@ w201ds_usb_console_worker(void *argument, wait_result_t result)
 
 		if (w201ds_usb_ticks() - lastHeartbeat >= gUsbFrequency * 5) {
 			lastHeartbeat = w201ds_usb_ticks();
-			printf("W201DS USB console: cfg=%u dtr=%u tx=%u sent=%llu drop=%llu pending=%llu resets=%u setups=%u\n",
+			printf("W201DS USB console: cfg=%u dtr=%u tx=%u sent=%llu drop=%llu pending=%llu resets=%u setups=%u nodtr=%u\n",
 			    (unsigned)gCdc.Configuration,
 			    (unsigned)(gCdc.ControlLines & 1),
 			    (unsigned)gCdc.TxPending,
@@ -212,7 +220,8 @@ w201ds_usb_console_worker(void *argument, wait_result_t result)
 			    (unsigned long long)w201ds_usb_console_ring_dropped(&gLog),
 			    (unsigned long long)w201ds_usb_console_ring_pending(&gLog),
 			    (unsigned)gCdc.Resets,
-			    (unsigned)gCdc.Setups);
+			    (unsigned)gCdc.Setups,
+			    (unsigned)(gNoDtr ? 1 : 0));
 		}
 
 		assert_wait_timeout((event_t)&gCdc, THREAD_UNINT, 1, 1000000);
@@ -224,10 +233,13 @@ static bool
 w201ds_usb_console_init(void)
 {
 	uint32_t enabled = 0;
+	uint32_t no_dtr = 0;
 
 	if (!PE_parse_boot_argn("w201ds-usb-console", &enabled, sizeof(enabled)) || !enabled) {
 		return false;
 	}
+
+	gNoDtr = PE_parse_boot_argn("w201ds-usb-console-nodtr", &no_dtr, sizeof(no_dtr)) && no_dtr;
 
 	__asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (gUsbFrequency));
 	if (!gUsbFrequency) {
@@ -250,7 +262,11 @@ w201ds_usb_console_init(void)
 	}
 
 	E5UsbCdcInit(&gCdc);
-	printf("W201DS USB console: MUSB CDC ready (VID 0525 PID a4a7)\n");
+	if (gNoDtr) {
+		printf("W201DS USB console: MUSB CDC ready (VID 0525 PID a4a7), DTR gate bypassed\n");
+	} else {
+		printf("W201DS USB console: MUSB CDC ready (VID 0525 PID a4a7)\n");
+	}
 	return true;
 }
 
