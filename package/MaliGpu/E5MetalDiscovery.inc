@@ -15,6 +15,9 @@ class Accelerator : public IOService {
 public:
     Accelerator();
     const OSMetaClass *getMetaClass() const override { return meta; }
+    OSObject *copyProperty(const OSSymbol *key) const override;
+    OSObject *copyProperty(const OSString *key) const override;
+    OSObject *copyProperty(const char *key) const override;
 protected:
     ~Accelerator() override;
 };
@@ -29,6 +32,36 @@ public:
 };
 Accelerator::Accelerator() : IOService(meta) { static_cast<const Meta *>(meta)->constructed(); }
 Accelerator::~Accelerator() { static_cast<const Meta *>(meta)->destructed(); }
+extern "C" void proc_selfname(char *buf, int size);
+static unsigned anyPropertyReads;
+static unsigned metalPropertyReads;
+static void notePropertyRead(const char *key) {
+    if (!key) return;
+    const bool metalKey = !strcmp(key, "MetalPluginName") ||
+                          !strcmp(key, "MetalPluginClassName") ||
+                          !strcmp(key, "NativeSandboxGrantProcess");
+    const unsigned cap = metalKey ? 32u : 24u;
+    const unsigned count = metalKey ? metalPropertyReads : anyPropertyReads;
+    if (count < cap) {
+        char who[24] = "?";
+        proc_selfname(who, sizeof(who));
+        note("E5METAPROP read=%s from=%s n=%u", key, who,
+             metalKey ? metalPropertyReads + 1 : anyPropertyReads + 1);
+    }
+    if (metalKey) ++metalPropertyReads; else ++anyPropertyReads;
+}
+OSObject *Accelerator::copyProperty(const OSSymbol *key) const {
+    notePropertyRead(key ? key->getCStringNoCopy() : nullptr);
+    return IORegistryEntry::copyProperty(key);
+}
+OSObject *Accelerator::copyProperty(const OSString *key) const {
+    notePropertyRead(key ? key->getCStringNoCopy() : nullptr);
+    return IORegistryEntry::copyProperty(key);
+}
+OSObject *Accelerator::copyProperty(const char *key) const {
+    notePropertyRead(key);
+    return IORegistryEntry::copyProperty(key);
+}
 static void publish(IOService *gpu) {
     unsigned enabled = 0;
     if (!PE_parse_boot_argn("e5-metal", &enabled, sizeof(enabled)) || enabled != 1) return;
@@ -99,8 +132,8 @@ static void publish(IOService *gpu) {
         note("E5METALREG FAIL attach");
         return;
     }
-    accelerator->registerService();
-    note("E5METALREG PASS base=%s class=%s plugin=NativeE5Metal entry=NativeE5MetalDevice",
-         baseName, nameForABI);
+    const bool registered = accelerator->registerService();
+    note("E5METALREG PASS base=%s class=%s plugin=NativeE5Metal entry=NativeE5MetalDevice registered=%d",
+         baseName, nameForABI, registered ? 1 : 0);
 }
 } // namespace E5MetalDiscovery

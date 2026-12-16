@@ -4440,16 +4440,19 @@ static void e5MaliG1SelftestThread(void *ctx, wait_result_t) {
 // Gate is off by default and has no board-specific data.
 static void e5MetalLogThread(void *, wait_result_t) {
     static const char path[] = "/private/var/tmp/NativeE5Metal.log";
-    note("E5LOG watcher armed path=%s delay=120s interval=15s tries=20", path);
+    note("E5LOG watcher armed path=%s delay=120s interval=15s tries=60", path);
     IOSleep(120000);
     bool dumped = false;
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 60; ++i) {
         const int bytes = tb710fu_shell_tail(path);
-        if (bytes > 0 && !dumped) {
+        // The shell helper returns positive errno (2 = ENOENT) as well as a
+        // byte count.  Only accept a plausibly non-error content length.
+        if (bytes > 2) {
             dumped = true;
             (void)tb710fu_shell_cat(path);
+            break;
         }
-        if (i + 1 < 20) IOSleep(15000);
+        if (i + 1 < 60) IOSleep(15000);
     }
     note("E5LOG watcher done dumped=%d", dumped ? 1 : 0);
     thread_terminate(current_thread());
