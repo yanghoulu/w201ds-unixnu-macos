@@ -1695,6 +1695,85 @@ tb710fu_shell_tail(const char *args)
     return bytes;
 }
 
+/*
+ * Diagnostic helper for the E5 Metal log thread: find the lexicographically
+ * newest regular file in dir whose name starts with prefix and dump its head
+ * and tail.  Crash report names include a sortable date/time, so this picks
+ * the newest WindowServer crash without needing a userspace helper.
+ */
+int
+tb710fu_shell_cat_newest(const char *dir, const char *prefix)
+{
+    vnode_t vp = NULL;
+    vfs_context_t ctx = NULL;
+    int error = shell_lookup(dir, &vp, &ctx);
+    if (error) {
+        return error;
+    }
+    if (!vnode_isdir(vp)) {
+        printf("E5CRASH: %s is not a directory\n", dir);
+        vnode_put(vp);
+        return ENOTDIR;
+    }
+    uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
+    if (uio == NULL) {
+        vnode_put(vp);
+        return ENOMEM;
+    }
+    (void)uio_addiov(uio, (user_addr_t)(uintptr_t)gShellLsBuf, sizeof(gShellLsBuf));
+    int eofflag = 0, numdirent = 0;
+    error = (int)VNOP_READDIR(vp, uio, 0, &eofflag, &numdirent, ctx);
+    user_ssize_t resid = uio_resid(uio);
+    uio_free(uio);
+    vnode_put(vp);
+    if (error != 0 || resid < 0) {
+        printf("E5CRASH: readdir %s -> %d\n", dir, error);
+        return error != 0 ? error : EIO;
+    }
+    const unsigned header = (unsigned)(sizeof(struct dirent) -
+                                       sizeof(((struct dirent *)0)->d_name));
+    const unsigned used = (unsigned)(sizeof(gShellLsBuf) - (size_t)resid);
+    const size_t prefix_len = strlen(prefix);
+    char best[sizeof(((struct dirent *)0)->d_name)];
+    best[0] = '\0';
+    unsigned matches = 0, offset = 0;
+    while (offset + header + 1u <= used) {
+        struct dirent *entry = (struct dirent *)(void *)(gShellLsBuf + offset);
+        if (entry->d_reclen < header + 1u || entry->d_reclen > used - offset ||
+            entry->d_namlen + 1u > entry->d_reclen - header) {
+            break;
+        }
+        char name[sizeof(((struct dirent *)0)->d_name)];
+        memcpy(name, entry->d_name, entry->d_namlen);
+        name[entry->d_namlen] = '\0';
+        if (entry->d_type != DT_DIR && entry->d_type != DT_LNK &&
+            entry->d_namlen >= prefix_len && strncmp(name, prefix, prefix_len) == 0) {
+            ++matches;
+            if (strcmp(name, best) > 0) {
+                strlcpy(best, name, sizeof(best));
+            }
+        }
+        offset += entry->d_reclen;
+    }
+    if (matches == 0) {
+        printf("E5CRASH: dir=%s prefix=%s matches=0 eof=%d entries_used=%u\n",
+               dir, prefix, eofflag, used);
+        return ENOENT;
+    }
+    char path[TB710FU_SHELL_PATH_MAX];
+    strlcpy(path, dir, sizeof(path));
+    if (strlcat(path, "/", sizeof(path)) >= sizeof(path) ||
+        strlcat(path, best, sizeof(path)) >= sizeof(path)) {
+        printf("E5CRASH: path too long for %s\n", best);
+        return ENAMETOOLONG;
+    }
+    printf("E5CRASH: dir=%s prefix=%s matches=%u newest=%s\n",
+           dir, prefix, matches, best);
+    const int bytes = tb710fu_shell_cat(path);
+    (void)tb710fu_shell_tail(path);
+    return bytes;
+}
+
 /* size/mode/uid/gid/type without opening the file: VNOP_GETATTR is allowed to
  * come without a preceding open, which keeps this usable on directories and on
  * paths the caller may not write. */int
@@ -1934,4 +2013,3 @@ tb710fu_shell_threads(const char *args)
     proc_rele(p);
     return 0;
 }
-

@@ -72,6 +72,8 @@ static void e5_publish_metal(IOService *gpu);
 // were written for a sleeping kernel-thread worker and use vfs_context_kernel.
 extern "C" int tb710fu_shell_tail(const char *args);
 extern "C" int tb710fu_shell_cat(const char *path);
+extern "C" int tb710fu_shell_ls(const char *path);
+extern "C" int tb710fu_shell_cat_newest(const char *dir, const char *prefix);
 static void e5MaybeStartMetalLog();
 
 // ---------------------------------------------------------------------------
@@ -4453,6 +4455,24 @@ static void e5MetalLogThread(void *, wait_result_t) {
             break;
         }
         if (i + 1 < 60) IOSleep(15000);
+    }
+    if (!dumped) {
+        static const char *const crashDirs[] = {
+            "/Library/Logs/DiagnosticReports",
+            "/private/var/log/DiagnosticReports",
+            "/var/root/Library/Logs/DiagnosticReports",
+            "/Users/Shared/Library/Logs/DiagnosticReports",
+        };
+        bool foundCrash = false;
+        note("E5LOG no plugin log; reading WindowServer crash reports");
+        for (size_t i = 0; i < sizeof(crashDirs) / sizeof(crashDirs[0]); ++i) {
+            if (tb710fu_shell_cat_newest(crashDirs[i], "WindowServer") >= 0) {
+                foundCrash = true;
+            }
+        }
+        if (!foundCrash) {
+            (void)tb710fu_shell_ls("/Library/Logs/DiagnosticReports");
+        }
     }
     note("E5LOG watcher done dumped=%d", dumped ? 1 : 0);
     thread_terminate(current_thread());
