@@ -20,7 +20,7 @@ MALI_METAL="${MALI_METAL:-$E5_SOURCES/mali_metal}"
 FRONTEND_DIR="$MALI_METAL/metal-plugin/frontend"
 FRONTEND_SRC="$FRONTEND_DIR/NativeBridgeMetalFrontend.mm"
 PLUGIN_SRC="$PLUGIN_DIR/NativeE5MetalPlugin.mm"
-TARGET="${METAL_PLUGIN_TARGET:-arm64-apple-macos26.0}"
+TARGET="${METAL_PLUGIN_TARGET:-arm64e-apple-macos26.0}"
 
 [ -f "$PLUGIN_SRC" ] || { echo "missing adapted plugin: $PLUGIN_SRC" >&2; exit 1; }
 [ -f "$FRONTEND_SRC" ] || { echo "missing e5 frontend: $FRONTEND_SRC" >&2; exit 1; }

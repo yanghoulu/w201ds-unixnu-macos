@@ -31,7 +31,7 @@ env:
 
 jobs:
   build-native-metal-bridge:
-    name: Prepare e5 GPU sources and build NativeMetalBridge for macOS arm64
+    name: Prepare e5 GPU sources and build NativeMetalBridge for macOS arm64e
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -51,11 +51,11 @@ jobs:
           git -C e5 checkout --detach FETCH_HEAD
           git -C e5 log -1 --oneline
 
-      - name: Install LLVM, Rust 1.98, and macOS target
+      - name: Install LLVM, Rust 1.98, and the rust-src component
         run: |
           brew install llvm
           rustup toolchain install 1.98.0 --profile minimal
-          rustup target add aarch64-apple-darwin --toolchain 1.98.0
+          rustup component add rust-src --toolchain 1.98.0
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
           llvm-as --version | head -1
           cargo +1.98.0 --version
@@ -66,7 +66,7 @@ jobs:
             --output "$RUNNER_TEMP/e5-sources" \
             | tee "$RUNNER_TEMP/e5-sources.json"
 
-      - name: Build macOS arm64 NativeMetalBridge
+      - name: Build macOS arm64e NativeMetalBridge (build-std)
         env:
           E5_REPO: ${{ github.workspace }}/e5
           LLVM_AS: /opt/homebrew/opt/llvm/bin/llvm-as
@@ -79,11 +79,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: w201ds-native-metal-bridge-macos
-          path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
+          path: ${{ runner.temp }}/native-metal-bridge-build/target/arm64e-apple-darwin/release/libnative_metal_bridge.a
           if-no-files-found: error
 
   build-mesa-panvk:
-    name: Build e5-patched Mesa PanVK ICD for macOS arm64
+    name: Build e5-patched Mesa PanVK ICD for macOS arm64e
     runs-on: macos-26
     timeout-minutes: 240
     env:
@@ -136,7 +136,7 @@ jobs:
           if-no-files-found: error
 
   build-native-e5-metal:
-    name: Build signed NativeE5Metal bundle with PanVK ICD
+    name: Build signed arm64e NativeE5Metal bundle with PanVK ICD
     needs: [build-native-metal-bridge, build-mesa-panvk]
     runs-on: macos-26
     timeout-minutes: 180

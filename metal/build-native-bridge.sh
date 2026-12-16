@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the e5-patched metal2vulkan native bridge for macOS arm64.
+# Build the e5-patched metal2vulkan native bridge for macOS arm64e.
 # Usage: build-native-bridge.sh <prepared-e5-sources> [output-dir]
 set -euo pipefail
 
@@ -13,7 +13,7 @@ BRIDGE_RS="${BRIDGE_RS:-$MALI_METAL/metal-plugin/bridge/NativeMetalBridge.rs}"
 LLVM_AS="${LLVM_AS:-llvm-as}"
 CARGO="${CARGO:-cargo}"
 RUST_TOOLCHAIN="${RUST_TOOLCHAIN:-1.98.0}"
-TARGET="${TARGET:-aarch64-apple-darwin}"
+TARGET="${TARGET:-arm64e-apple-darwin}"
 MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-27.0}"
 
 [ -f "$BRIDGE_RS" ] || { echo "missing bridge source: $BRIDGE_RS" >&2; exit 1; }
@@ -23,8 +23,8 @@ mkdir -p "$OUT"
 export PATH="$(dirname "$(command -v "$LLVM_AS")"):$PATH"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export MACOSX_DEPLOYMENT_TARGET
-export CC_aarch64_apple_darwin="$(xcrun --find clang)"
-export AR_aarch64_apple_darwin="$(xcrun --find ar)"
+export CC_arm64e_apple_darwin="$(xcrun --find clang)"
+export AR_arm64e_apple_darwin="$(xcrun --find ar)"
 
 if command -v sha256sum >/dev/null 2>&1; then
     SHA256="sha256sum"
@@ -76,7 +76,14 @@ export NMB_SCANOUT_AIR="$OUT/scanout_convert.air"
 export NMB_RUNTIME_ID="$RUNTIME_ID"
 
 echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN TARGET=$TARGET MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
-"$CARGO" "+$RUST_TOOLCHAIN" build --release --locked \
+BUILD_STD=()
+if [ "$TARGET" = "arm64e-apple-darwin" ]; then
+    # rustup does not ship a prebuilt arm64e std (this is a Tier 3 target);
+    # build std from the rust-src component instead.
+    BUILD_STD=(-Z build-std=std,panic_abort)
+    export RUSTC_BOOTSTRAP=1
+fi
+"$CARGO" "+$RUST_TOOLCHAIN" "${BUILD_STD[@]}" build --release --locked \
     --manifest-path "$OUT/Cargo.toml" \
     --target "$TARGET" --target-dir "$OUT/target"
 

@@ -39,8 +39,11 @@ export AR="${AR:-/usr/bin/ar}"
 [ -d "$MESA_SRC/src/panfrost" ] || { echo "missing e5 Mesa source at $MESA_SRC" >&2; exit 1; }
 mkdir -p "$OUT/deps/include" "$OUT/deps/lib/pkgconfig" "$OUT/logs"
 
-TARGET_TRIPLE="arm64-apple-macos${MACOSX_DEPLOYMENT_TARGET}"
+TARGET_TRIPLE="arm64e-apple-macos${MACOSX_DEPLOYMENT_TARGET}"
 CLANG="$(xcrun --find clang)"
+export CFLAGS="${CFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
+export CXXFLAGS="${CXXFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
+export LDFLAGS="${LDFLAGS:-} -target $TARGET_TRIPLE -isysroot $SDKROOT"
 
 # ---------------------------------------------------------------------------
 # e5-drmuapi: the Mesa e5 KMD's DRM replacement (public e5 darwin-compat).
