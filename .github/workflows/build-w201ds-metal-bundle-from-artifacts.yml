@@ -1,0 +1,80 @@
+name: Build W201DS arm64e Metal bundle from existing artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      e5_commit:
+        description: Pinned Enceka/UniXNU-e5 source-input commit
+        required: true
+        default: "4643951c8de27ee0a8f4291db4acdca7a46186b7"
+      bridge_run:
+        description: Run containing w201ds-native-metal-bridge-macos (arm64e)
+        required: true
+        default: "49911357289"
+      mesa_run:
+        description: Run containing w201ds-libvulkan-panfrost-macos (arm64e)
+        required: true
+        default: "49914547411"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-native-e5-metal:
+    name: Build signed arm64e NativeE5Metal bundle from existing bridge and ICD
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Checkout W201DS board repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Checkout pinned Enceka/UniXNU-e5 input manifest
+        run: |
+          git init e5
+          git -C e5 remote add origin https://github.com/Enceka/UniXNU-e5.git
+          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit }}"
+          git -C e5 checkout --detach FETCH_HEAD
+          git -C e5 log -1 --oneline
+
+      - name: Prepare patched e5 GPU sources
+        run: |
+          python3 e5/scripts/prepare-e5-gpu-sources.py \
+            --output "$RUNNER_TEMP/e5-sources" \
+            | tee "$RUNNER_TEMP/e5-sources.json"
+
+      - name: Download arm64e NativeMetalBridge from bridge_run
+        uses: actions/download-artifact@v4
+        with:
+          name: w201ds-native-metal-bridge-macos
+          run-id: ${{ inputs.bridge_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/native-metal-bridge
+
+      - name: Download arm64e Mesa PanVK ICD from mesa_run
+        uses: actions/download-artifact@v4
+        with:
+          name: w201ds-libvulkan-panfrost-macos
+          run-id: ${{ inputs.mesa_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/mesa-panvk-build
+
+      - name: Build signed arm64e NativeE5Metal bundle
+        run: |
+          bash device/metal/build-metal-plugin.sh \
+            "$GITHUB_WORKSPACE/e5" \
+            "$RUNNER_TEMP/e5-sources" \
+            "$RUNNER_TEMP/native-metal-bridge/libnative_metal_bridge.a" \
+            "$RUNNER_TEMP/native-e5-metal-bundle" \
+            "$RUNNER_TEMP/mesa-panvk-build/libvulkan_panfrost.dylib"
+
+      - name: Upload NativeE5Metal bundle and CDHashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-native-e5-metal-bundle
+          path: ${{ runner.temp }}/native-e5-metal-bundle
+          if-no-files-found: error
