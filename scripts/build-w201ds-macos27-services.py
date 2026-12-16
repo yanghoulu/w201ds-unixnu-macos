@@ -449,6 +449,8 @@ extern "C" IOService *native_aes_allocate(void) { return OSTypeAlloc(NativeAES);
         (device / 'package/W201dsUsb.cpp', []),
         (device / 'package/W201dsTouch.cpp', []),
         (device / 'package/W201dsMali.cpp', []),
+        (device / 'package/MaliGpu/E5MaliG1.cpp', []),
+        (device / 'package/MaliGpu/W201dsMaliGpuAdapters.cpp', []),
         (device / 'package/Macos27Services.cpp', []),
     ]
     objects = []
