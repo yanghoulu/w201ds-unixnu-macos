@@ -290,11 +290,14 @@ extern "C" void native_tb710fu_services_start(void)
     /* Virtual Ethernet en0 for IOTimeSyncFamily / clocksyncd / WindowServer. */
     tb710fu_ethernet_probe();
 
+    /* Start the battery/WDT worker before GopDisplay: a long IOSurfaceRoot wait
+     * must not delay the PM watchdog clear. */
+    w201ds_battery_probe();
+
     /* GopDisplay (gated by boot-arg tb710fu-gop=1): IOMobileFramebufferLegacy -> 0xB0000000. */
     native_tb710fu_gop_display_start();
 
     /* Stage 5A-4 hardware peripherals (each independently gated by boot-arg). */
-    w201ds_battery_probe();
     w201ds_usb_probe();
     w201ds_touch_probe();
 

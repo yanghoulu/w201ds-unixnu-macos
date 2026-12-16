@@ -528,7 +528,19 @@ static void attach_gop_device_tree(IOService *provider)
  * registration rather than proceeding without a surface root. */
 static bool wait_for_surface_root(void)
 {
-    const unsigned attempts = 6;   /* 6 x (5 s match + 1 s pause) ~= 35 s max */
+    /* gop-wait=<n> stretches the root-mount/kextd race for a boot test without
+     * another kernel rebuild. Each attempt is up to 5 s match + 1 s pause.
+     * The ceiling stays well below the PM watchdog budget because the caller
+     * now runs after the battery probe, which clears that watchdog early. */
+    uint32_t configuredAttempts = 6;
+    PE_parse_boot_argn("gop-wait", &configuredAttempts, sizeof(configuredAttempts));
+    if (configuredAttempts < 1u) {
+        configuredAttempts = 1u;
+    } else if (configuredAttempts > 30u) {
+        configuredAttempts = 30u;
+    }
+    const unsigned attempts = (unsigned)configuredAttempts;
+    printf("TB710FU GopDisplay: surface-root wait attempts=%u\n", attempts);
     for (unsigned attempt = 1; attempt <= attempts; attempt++) {
         /* Idempotent once the kext is loaded; re-requested each attempt so a
          * load issued before kextd was up is retried too. */
@@ -765,4 +777,3 @@ extern "C" void native_tb710fu_gop_display_start(void)
     display->release();
     resources->release();
 }
-
