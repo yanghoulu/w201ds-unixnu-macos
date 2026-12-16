@@ -1427,6 +1427,23 @@ static void dsiApplyHfpDfps(volatile uint32_t *dsi, volatile uint32_t *ctl,
 static int tb710fu_panel_switch_hz_impl(unsigned targetHz, bool allowFallback)
 {
     if (targetHz != 60u && targetHz != 120u && targetHz != 144u) return -1;
+    /* The DSI/DPU register windows below carry SM8650/caihong addresses and
+     * abort on W201DS. WindowServer's refresh user-client method called this
+     * path while the session was starting; guard it whenever scanout-hz pins
+     * the nominal rate. No hardware switch is attempted until the T760 display
+     * controller mapping is ported. */
+    uint32_t forcedHz = 0;
+    if (PE_parse_boot_argn("scanout-hz", &forcedHz, sizeof(forcedHz)) && forcedHz) {
+        if (targetHz != forcedHz) {
+            printf("TB710FU GopDisplay: switch_hz skipped target=%u forced=%u\n",
+                   targetHz, forcedHz);
+            return -4;
+        }
+        __atomic_store_n(&gScanoutNominalHz, targetHz, __ATOMIC_RELAXED);
+        printf("TB710FU GopDisplay: switch_hz nominal target=%u (hardware switch unavailable)\n",
+               targetHz);
+        return 0;
+    }
     volatile uint32_t *dsi = dsiHostWindow();
     volatile uint32_t *ctl = scanoutCtl();
     if (!dsi || !ctl) return -2;
