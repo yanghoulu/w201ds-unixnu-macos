@@ -24,7 +24,9 @@ macOS 27.3 arm64 环境。它不依赖 e5 的私有 `e5-xnu` 仓库。
    `panfrost_compile`，启用 LLVM），再用 e5 manifest 的 `mesa-clc=system` /
    `precomp-compiler=system` / `llvm=disabled` 选项构建 PanVK ICD
    （`panfrost-kmds=e5`，IOKit 服务名 `E5MaliG1`）。
-   该脚本由 `.github/workflows/build-w201ds-metal-mesa.yml` 调用。
+   该脚本由 `.github/workflows/build-w201ds-metal-mesa.yml` 调用，已在
+   macOS CI 成功产出 `libvulkan_panfrost.dylib`（arm64 Mach-O，17,031,272 B，
+   SHA-256 `d31826edeccf3777f44a3bf670c8ec608e64b45bcdedbb83df05f77271e0e096`）。
 3. 后续：用同一份已打补丁的源构建 MaliMetal 前端与 macOS
    `IOGPUMetalDevice` shim，打包 Metal 插件并加入 NGPUADD2 部署与 TrustCache。
 
@@ -38,4 +40,6 @@ E5_REPO="$PWD/e5" bash metal/build-native-bridge.sh "$PWD/e5-sources" "$PWD/brid
 ```
 
 构建机需要 Xcode macOS SDK、Rust 1.98（含 `aarch64-apple-darwin` 标准库）和
-最近的 `llvm-as`。当前仅验证 Rust 桥编译；完整插件与桌面验证尚未完成。
+最近的 `llvm-as`；Mesa 阶段还需要 Homebrew 的 LLVM 23、libclc、
+spirv-tools、spirv-llvm-translator、glslang、bison 与 Meson。当前已验证
+Rust 桥和 PanVK ICD 编译/链接；完整 Metal 插件与桌面验证尚未完成。
