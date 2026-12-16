@@ -258,6 +258,11 @@ void enableOtgBoostIfSafe()
         }
     }
 
+    // Only touch AP-AHB I2C6 charger if w201ds-i2c=1 is enabled
+    uint32_t useI2c = 0;
+    if (!PE_parse_boot_argn("w201ds-i2c", &useI2c, sizeof(useI2c)) || useI2c != 1) {
+        return;
+    }
     // Probe SGM41513 (0x1a) or BQ2560x (0x6b)
     uint8_t reg08 = 0, reg01 = 0;
     if (w201ds_i2c_read8(kSgm41513Addr, 0x08, &reg08)) {
@@ -305,7 +310,21 @@ void usbWorker(void *, wait_result_t)
     IOSleep(4000);
     w201ds_usb_stats[0] = 1;
 
-    // 1. Map DWC3 global registers @ 0x2510C000 and verify controller is clocked
+    // 1. Enable IPA-APB USB3 clock gates (0x25000000 + 0x1000 atomic SET bits 0|1|2) then map DWC3 globals @ 0x2510C000
+    IOMemoryDescriptor *ipaDesc = IOMemoryDescriptor::withPhysicalAddress(
+        0x25000000ULL, 0x3000ULL, kIODirectionInOut);
+    IOMemoryMap *ipaMap = ipaDesc ? ipaDesc->map(kIOMapInhibitCache) : nullptr;
+    OSSafeReleaseNULL(ipaDesc);
+    if (ipaMap && ipaMap->getVirtualAddress()) {
+        volatile uint32_t *ipaSet = reinterpret_cast<volatile uint32_t *>(ipaMap->getVirtualAddress() + 0x1000U);
+        *ipaSet = 0x7U;
+        barrier();
+        IODelay(20);
+        ipaMap->release();
+    } else {
+        OSSafeReleaseNULL(ipaMap);
+    }
+
     IOMemoryDescriptor *gDesc = IOMemoryDescriptor::withPhysicalAddress(
         kDwc3GlobalBase, 0x1000ULL, kIODirectionInOut);
     IOMemoryMap *gMap = gDesc ? gDesc->map(kIOMapInhibitCache) : nullptr;
@@ -469,8 +488,8 @@ void usbWorker(void *, wait_result_t)
 
 extern "C" void w201ds_usb_probe(void)
 {
-    uint32_t enabled = 1;
-    if (PE_parse_boot_argn("w201ds-usb", &enabled, sizeof(enabled)) && enabled == 0) {
+    uint32_t enabled = 0;
+    if (!PE_parse_boot_argn("w201ds-usb", &enabled, sizeof(enabled)) || enabled == 0) {
         return;
     }
     thread_t th = nullptr;

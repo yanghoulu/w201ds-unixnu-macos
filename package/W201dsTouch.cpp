@@ -444,7 +444,21 @@ void touchWorker(void *, wait_result_t)
     w201ds_touch_stats[0] = 2;
     printf("W201DS Touch: IOHIDDevice registered (%p)\n", (void *)obj);
 
-    // 2. Map SPI @ 0x20270000 and probe Himax HX83102J
+    // 2. Enable AP-APB SPI2 clock gate (0x20100000 + 0x1000 atomic SET bit 4) then map SPI @ 0x20270000
+    IOMemoryDescriptor *clkDesc = IOMemoryDescriptor::withPhysicalAddress(
+        0x20100000ULL, 0x3000ULL, kIODirectionInOut);
+    IOMemoryMap *clkMap = clkDesc ? clkDesc->map(kIOMapInhibitCache) : nullptr;
+    OSSafeReleaseNULL(clkDesc);
+    if (clkMap && clkMap->getVirtualAddress()) {
+        volatile uint32_t *apApbSet = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x1000U);
+        *apApbSet = (1U << 4);
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(20);
+        clkMap->release();
+    } else {
+        OSSafeReleaseNULL(clkMap);
+    }
+
     IOMemoryDescriptor *sDesc = IOMemoryDescriptor::withPhysicalAddress(
         kSpiPhysBase, kSpiMapSize, kIODirectionInOut);
     gSpiMap = sDesc ? sDesc->map(kIOMapInhibitCache) : nullptr;
@@ -509,8 +523,8 @@ void touchWorker(void *, wait_result_t)
 
 extern "C" void w201ds_touch_probe(void)
 {
-    uint32_t enabled = 1;
-    if (PE_parse_boot_argn("w201ds-touch", &enabled, sizeof(enabled)) && enabled == 0) {
+    uint32_t enabled = 0;
+    if (!PE_parse_boot_argn("w201ds-touch", &enabled, sizeof(enabled)) || enabled == 0) {
         return;
     }
     thread_t th = nullptr;

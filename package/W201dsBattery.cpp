@@ -130,6 +130,21 @@ bool ensureI2cMapped()
     if (!gI2cLock) {
         gI2cLock = IOLockAlloc();
     }
+    // Enable AP-AHB I2C6 gate (DT: /soc/apahb-gate @ 0x20000000, clk_id=15 -> atomic SET +0x1000)
+    IOMemoryDescriptor *clkDesc = IOMemoryDescriptor::withPhysicalAddress(
+        0x20000000ULL, 0x3000ULL, kIODirectionInOut);
+    IOMemoryMap *clkMap = clkDesc ? clkDesc->map(kIOMapInhibitCache) : nullptr;
+    OSSafeReleaseNULL(clkDesc);
+    if (clkMap && clkMap->getVirtualAddress()) {
+        volatile uint32_t *apAhbSet = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x1000U);
+        *apAhbSet = (1U << 15);
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(20);
+        clkMap->release();
+    } else {
+        OSSafeReleaseNULL(clkMap);
+    }
+
     IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress(
         kI2cPhysBase, kI2cMapSize, kIODirectionInOut);
     if (!desc) {
@@ -318,12 +333,17 @@ public:
         if (!IOPMPowerSource::start(provider)) {
             return false;
         }
-        // Probe SGM41513 (0x1a) then BQ2560x (0x6b) over AP-AHB I2C
-        uint8_t reg0b = 0;
-        if (w201ds_i2c_read8(kSgm41513Addr, 0x0B, &reg0b)) {
-            fChgAddr = kSgm41513Addr;
-        } else if (w201ds_i2c_read8(kBq2560xAddr, 0x0B, &reg0b)) {
-            fChgAddr = kBq2560xAddr;
+        // Only probe AP-AHB I2C6 (0x222a0000) when explicitly enabled (w201ds-i2c=1)
+        // because U-Boot leaves AP-AHB I2C6 clock gated off (reading 0x222a0014 causes ESR 0x96000010).
+        // Pure UMP9620 ADI (0x64400000) is always clocked and provides live VBAT, CURT, and %.
+        uint32_t useI2c = 0;
+        if (PE_parse_boot_argn("w201ds-i2c", &useI2c, sizeof(useI2c)) && useI2c == 1) {
+            uint8_t reg0b = 0;
+            if (w201ds_i2c_read8(kSgm41513Addr, 0x0B, &reg0b)) {
+                fChgAddr = kSgm41513Addr;
+            } else if (w201ds_i2c_read8(kBq2560xAddr, 0x0B, &reg0b)) {
+                fChgAddr = kBq2560xAddr;
+            }
         }
 
         fLoop = IOWorkLoop::workLoop();

@@ -1,11 +1,17 @@
-Emulate ARMv8.2+/8.3+ Apple Silicon kext/user instructions missing on Unisoc T760
-(Cortex-A55/A76): FEAT_SHA3 (EOR3, BCAX, RAX1, XAR), FEAT_SHA512 (SHA512H/H2/SU0/SU1),
-FEAT_SB (SB), and FEAT_DIT (MSR/MRS DIT), plus EL0 PACGA->EOR page rewriting,
-properly re-signing thread_state jophash via set/add_saved_state_* helpers.
+Emulate ARMv8.2+/8.3+/8.4+/8.5+ Apple Silicon kext/user instructions missing on
+Unisoc T760 (Cortex-A55/A76):
+- FEAT_SHA3 (EOR3, BCAX, RAX1, XAR), FEAT_SHA512 (SHA512H/H2/SU0/SU1)
+- FEAT_SB (SB), FEAT_DIT (MSR/MRS DIT)
+- FEAT_LRCPC (LDAPR, LDAPRB, LDAPRH)
+- FEAT_LRCPC2 (LDAPUR*, STLUR*)
+- FEAT_JSCVT (FJCVTZS)
+- FEAT_FRINTTS (FRINT32Z/X, FRINT64Z/X scalar & vector)
+- FEAT_FlagM / FEAT_FlagM2 (CFINV, RMIF, SETF8, SETF16, AXFLAG, XAFLAG)
+plus EL0 PACGA->EOR page rewriting and jophash-preserving state updates.
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -819,73 +819,320 @@
+@@ -819,73 +819,618 @@
  	else if (r == 30) { ss->lr = val; }
  	else if (sp_is_31) { ss->sp = val; }
  }
@@ -124,9 +130,105 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +	}
 +}
 +
++static uint64_t
++w201ds_frint_f64(uint64_t bits, bool is_64, bool is_exact)
++{
++	uint64_t sign = bits & (1ULL << 63);
++	int exp = (int)((bits >> 52) & 0x7FFU) - 1023;
++	uint64_t frac = bits & ((1ULL << 52) - 1ULL);
++	int max_exp = is_64 ? 63 : 31;
++	uint64_t out_of_range = is_64 ? 0xC3E0000000000000ULL : 0xC1E0000000000000ULL;
++	if (exp == 1024) {
++		return out_of_range;
++	}
++	if (exp < 0) {
++		if (!is_exact) {
++			return sign;
++		}
++		/* Round to nearest-even: only >0.5 rounds to +/-1.0 (0.5 ties to 0.0) */
++		if (exp == -1 && frac != 0) {
++			return sign | 0x3FF0000000000000ULL;
++		}
++		return sign;
++	}
++	if (exp >= max_exp) {
++		if (sign && exp == max_exp && frac == 0) {
++			return bits;
++		}
++		return out_of_range;
++	}
++	if (exp >= 52) {
++		return bits;
++	}
++	unsigned frac_bits = (unsigned)(52 - exp);
++	uint64_t mask = (1ULL << frac_bits) - 1ULL;
++	uint64_t rem = bits & mask;
++	uint64_t res = bits & ~mask;
++	if (is_exact && rem != 0) {
++		uint64_t half = 1ULL << (frac_bits - 1U);
++		bool odd = ((res >> frac_bits) & 1ULL) != 0;
++		if (rem > half || (rem == half && odd)) {
++			res += (1ULL << frac_bits);
++			int nexp = (int)((res >> 52) & 0x7FFU) - 1023;
++			if (nexp >= max_exp && !(sign && nexp == max_exp && (res & ((1ULL << 52) - 1ULL)) == 0)) {
++				return out_of_range;
++			}
++		}
++	}
++	return res;
++}
++
++static uint32_t
++w201ds_frint_f32(uint32_t bits, bool is_64, bool is_exact)
++{
++	uint32_t sign = bits & (1U << 31);
++	int exp = (int)((bits >> 23) & 0xFFU) - 127;
++	uint32_t frac = bits & ((1U << 23) - 1U);
++	int max_exp = is_64 ? 63 : 31;
++	uint32_t out_of_range = is_64 ? 0xDF000000U : 0xCF000000U;
++	if (exp == 128) {
++		return out_of_range;
++	}
++	if (exp < 0) {
++		if (!is_exact) {
++			return sign;
++		}
++		if (exp == -1 && frac != 0) {
++			return sign | 0x3F800000U;
++		}
++		return sign;
++	}
++	if (exp >= max_exp) {
++		if (sign && exp == max_exp && frac == 0) {
++			return bits;
++		}
++		return out_of_range;
++	}
++	if (exp >= 23) {
++		return bits;
++	}
++	unsigned frac_bits = (unsigned)(23 - exp);
++	uint32_t mask = (1U << frac_bits) - 1U;
++	uint32_t rem = bits & mask;
++	uint32_t res = bits & ~mask;
++	if (is_exact && rem != 0) {
++		uint32_t half = 1U << (frac_bits - 1U);
++		bool odd = ((res >> frac_bits) & 1U) != 0;
++		if (rem > half || (rem == half && odd)) {
++			res += (1U << frac_bits);
++			int nexp = (int)((res >> 23) & 0xFFU) - 127;
++			if (nexp >= max_exp && !(sign && nexp == max_exp && (res & ((1U << 23) - 1U)) == 0)) {
++				return out_of_range;
++			}
++		}
++	}
++	return res;
++}
++
 +static bool
 +w201ds_emulate_ext_insn(arm_saved_state_t *state, uint32_t w)
 +{
++	arm_saved_state64_t *ss = saved_state64(state);
 +	/* FEAT_SB: SB (0xD50330FF) */
 +	if (w == 0xd50330ffU) {
 +		__asm__ volatile("dsb sy; isb" ::: "memory");
@@ -140,6 +242,208 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		return true;
 +	}
 +	if ((w & 0xffffffe0U) == 0xd51b42a0U || (w & 0xfffff0ffU) == 0xd503409fU) {
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_FlagM / FEAT_FlagM2: CFINV, XAFLAG, AXFLAG, RMIF, SETF8, SETF16 */
++	if (w == 0xd500401fU) {
++		set_saved_state_cpsr(state, get_saved_state_cpsr(state) ^ (1U << 29));
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	if (w == 0xd500403fU || w == 0xd500405fU) {
++		uint32_t cpsr = get_saved_state_cpsr(state);
++		uint32_t n = (cpsr >> 31) & 1U, z = (cpsr >> 30) & 1U, c = (cpsr >> 29) & 1U, v = (cpsr >> 28) & 1U;
++		uint32_t nn, nz, nc, nv;
++		if (w == 0xd500405fU) { /* AXFLAG */
++			nn = 0; nz = z | v; nc = c & (v ^ 1U); nv = 0;
++		} else { /* XAFLAG */
++			nn = (c ^ 1U) & (z ^ 1U); nz = z & c; nc = c | z; nv = (c ^ 1U) & z;
++		}
++		set_saved_state_cpsr(state, (cpsr & 0x0fffffffU) | (nn << 31) | (nz << 30) | (nc << 29) | (nv << 28));
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	if ((w & 0xffe07c10U) == 0xba000400U) {
++		/* RMIF Xn, #shift, #mask */
++		unsigned rn = (w >> 5) & 31U;
++		unsigned shift = (w >> 15) & 63U;
++		uint32_t mask = w & 0xFU;
++		uint32_t bits = (uint32_t)(w201ds_ror64(w201ds_get_reg(ss, rn, false), shift) & 0xFULL);
++		uint32_t cpsr = get_saved_state_cpsr(state);
++		cpsr = (cpsr & ~(mask << 28)) | ((bits & mask) << 28);
++		set_saved_state_cpsr(state, cpsr);
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	if ((w & 0xfffffc1fU) == 0x3a00080dU || (w & 0xfffffc1fU) == 0x3a00480dU) {
++		/* SETF8 / SETF16 Wn */
++		unsigned rn = (w >> 5) & 31U;
++		bool is16 = (w & (1U << 14)) != 0;
++		uint32_t val = (uint32_t)w201ds_get_reg(ss, rn, false);
++		uint32_t msb = is16 ? 15U : 7U;
++		uint32_t n = (val >> msb) & 1U;
++		uint32_t z = ((val & ((1U << (msb + 1U)) - 1U)) == 0) ? 1U : 0U;
++		uint32_t v = ((val >> (msb + 1U)) ^ n) & 1U;
++		uint32_t cpsr = get_saved_state_cpsr(state);
++		cpsr = (cpsr & ~(0xDU << 28)) | (n << 31) | (z << 30) | (v << 28);
++		set_saved_state_cpsr(state, cpsr);
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_LRCPC: LDAPRB / LDAPRH / LDAPR (32/64) */
++	if ((w & 0x3ffffc00U) == 0x38bfc000U) {
++		unsigned size = (w >> 30) & 3U;
++		unsigned nbytes = 1U << size;
++		unsigned rn = (w >> 5) & 31U;
++		unsigned rt = w & 31U;
++		uint64_t addr = w201ds_get_reg(ss, rn, true);
++		uint64_t val = 0;
++		if (PSR64_IS_KERNEL(ss->cpsr)) {
++			if (nbytes == 1) { val = *(const volatile uint8_t *)addr; }
++			else if (nbytes == 2) { val = *(const volatile uint16_t *)addr; }
++			else if (nbytes == 4) { val = *(const volatile uint32_t *)addr; }
++			else { val = *(const volatile uint64_t *)addr; }
++		} else if (copyin((user_addr_t)addr, (char *)&val, nbytes) != 0) {
++			return false;
++		}
++		__asm__ volatile("dmb ishld" ::: "memory");
++		w201ds_set_reg_signed(state, rt, val, false);
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_LRCPC2: STLUR* / LDAPUR* / LDAPURS* */
++	if ((w & 0x3f200c00U) == 0x19000000U) {
++		unsigned size = (w >> 30) & 3U;
++		unsigned opc = (w >> 22) & 3U;
++		if ((size == 3U && opc >= 2U) || (size == 2U && opc == 3U)) {
++			return false;
++		}
++		unsigned nbytes = 1U << size;
++		unsigned rn = (w >> 5) & 31U;
++		unsigned rt = w & 31U;
++		int64_t simm9 = (int64_t)((int32_t)(w << 11) >> 23);
++		uint64_t addr = w201ds_get_reg(ss, rn, true) + (uint64_t)simm9;
++		if (opc == 0U) {
++			uint64_t val = w201ds_get_reg(ss, rt, false);
++			__asm__ volatile("dmb ish" ::: "memory");
++			if (PSR64_IS_KERNEL(ss->cpsr)) {
++				if (nbytes == 1) { *(volatile uint8_t *)addr = (uint8_t)val; }
++				else if (nbytes == 2) { *(volatile uint16_t *)addr = (uint16_t)val; }
++				else if (nbytes == 4) { *(volatile uint32_t *)addr = (uint32_t)val; }
++				else { *(volatile uint64_t *)addr = val; }
++			} else if (copyout((const char *)&val, (user_addr_t)addr, nbytes) != 0) {
++				return false;
++			}
++			__asm__ volatile("dmb ish" ::: "memory");
++		} else {
++			uint64_t val = 0;
++			if (PSR64_IS_KERNEL(ss->cpsr)) {
++				if (nbytes == 1) { val = *(const volatile uint8_t *)addr; }
++				else if (nbytes == 2) { val = *(const volatile uint16_t *)addr; }
++				else if (nbytes == 4) { val = *(const volatile uint32_t *)addr; }
++				else { val = *(const volatile uint64_t *)addr; }
++			} else if (copyin((user_addr_t)addr, (char *)&val, nbytes) != 0) {
++				return false;
++			}
++			__asm__ volatile("dmb ishld" ::: "memory");
++			if (opc >= 2U) {
++				unsigned sbits = nbytes * 8U;
++				int64_t sval = (int64_t)(val << (64U - sbits)) >> (64U - sbits);
++				val = (opc == 3U) ? (uint64_t)(uint32_t)sval : (uint64_t)sval;
++			}
++			w201ds_set_reg_signed(state, rt, val, false);
++		}
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_JSCVT: FJCVTZS Wd, Dn (0x1E7E0000) */
++	if ((w & 0xfffffc00U) == 0x1e7e0000U) {
++		unsigned rd = w & 31U;
++		unsigned rn = (w >> 5) & 31U;
++		uint64_t vn[2];
++		uint64_t saved_cpacr = w201ds_fp_enter();
++		w201ds_read_q(rn, vn);
++		w201ds_fp_leave(saved_cpacr);
++		uint64_t bits = vn[0];
++		uint64_t sign = bits >> 63;
++		int exp = (int)((bits >> 52) & 0x7FFU) - 1023;
++		uint64_t frac = bits & ((1ULL << 52) - 1ULL);
++		uint32_t res = 0;
++		uint32_t zflag = 0;
++		if (exp == -1023 && frac == 0) {
++			res = 0;
++			zflag = (sign == 0) ? 1U : 0U; /* -0.0 sets Z=0 */
++		} else if (exp >= 0 && exp < 84) {
++			uint64_t sig = (1ULL << 52) | frac;
++			uint32_t mag32 = 0;
++			bool inexact = false;
++			if (exp < 52) {
++				unsigned sh = (unsigned)(52 - exp);
++				inexact = (sig & ((1ULL << sh) - 1ULL)) != 0;
++				mag32 = (uint32_t)(sig >> sh);
++			} else {
++				unsigned sh = (unsigned)(exp - 52);
++				mag32 = (sh < 32U) ? (uint32_t)(sig << sh) : 0U;
++			}
++			res = sign ? (uint32_t)(-(int32_t)mag32) : mag32;
++			bool fits_i32 = (exp < 31) || (sign && exp == 31 && frac == 0);
++			zflag = (!inexact && fits_i32) ? 1U : 0U;
++		}
++		w201ds_set_reg_signed(state, rd, (uint64_t)res, false);
++		set_saved_state_cpsr(state, (get_saved_state_cpsr(state) & 0x0fffffffU) | (zflag << 30));
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_FRINTTS scalar: FRINT{32,64}{Z,X} Sd/Dd, Sn/Dn */
++	if ((w & 0xffbe7c00U) == 0x1e284000U) {
++		unsigned rd = w & 31U;
++		unsigned rn = (w >> 5) & 31U;
++		bool is_double = ((w >> 22) & 1U) != 0;
++		bool is_64 = ((w >> 16) & 1U) != 0;
++		bool is_exact = ((w >> 15) & 1U) != 0;
++		uint64_t vn[2], vd[2] = {0, 0};
++		uint64_t saved_cpacr = w201ds_fp_enter();
++		w201ds_read_q(rn, vn);
++		if (is_double) {
++			vd[0] = w201ds_frint_f64(vn[0], is_64, is_exact);
++		} else {
++			vd[0] = (uint64_t)w201ds_frint_f32((uint32_t)vn[0], is_64, is_exact);
++		}
++		w201ds_write_q(rd, vd);
++		w201ds_fp_leave(saved_cpacr);
++		add_saved_state_pc(state, 4);
++		return true;
++	}
++	/* FEAT_FRINTTS vector: FRINT{32,64}{Z,X} Vd.{2S,4S,2D}, Vn.{2S,4S,2D} */
++	if ((w & 0x9f3ffc00U) == 0x0e21e800U) {
++		unsigned rd = w & 31U;
++		unsigned rn = (w >> 5) & 31U;
++		bool q = ((w >> 30) & 1U) != 0;
++		bool is_exact = ((w >> 29) & 1U) == 0; /* U=0 -> X, U=1 -> Z */
++		bool is_64 = ((w >> 23) & 1U) != 0;
++		bool is_double = ((w >> 22) & 1U) != 0;
++		if (is_double && !q) {
++			return false;
++		}
++		uint64_t vn[2], vd[2] = {0, 0};
++		uint64_t saved_cpacr = w201ds_fp_enter();
++		w201ds_read_q(rn, vn);
++		if (is_double) {
++			vd[0] = w201ds_frint_f64(vn[0], is_64, is_exact);
++			vd[1] = w201ds_frint_f64(vn[1], is_64, is_exact);
++		} else {
++			uint32_t a0 = w201ds_frint_f32((uint32_t)vn[0], is_64, is_exact);
++			uint32_t a1 = w201ds_frint_f32((uint32_t)(vn[0] >> 32), is_64, is_exact);
++			vd[0] = (uint64_t)a0 | ((uint64_t)a1 << 32);
++			if (q) {
++				uint32_t b0 = w201ds_frint_f32((uint32_t)vn[1], is_64, is_exact);
++				uint32_t b1 = w201ds_frint_f32((uint32_t)(vn[1] >> 32), is_64, is_exact);
++				vd[1] = (uint64_t)b0 | ((uint64_t)b1 << 32);
++			}
++		}
++		w201ds_write_q(rd, vd);
++		w201ds_fp_leave(saved_cpacr);
 +		add_saved_state_pc(state, 4);
 +		return true;
 +	}

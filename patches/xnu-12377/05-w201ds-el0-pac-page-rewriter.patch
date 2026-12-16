@@ -1,11 +1,11 @@
 ZTE W201DS (ARMv8.2-A without FEAT_PAuth):
 Add on-fault EL0 4 KiB code-page PAC rewriter (gated by el0-pac-rewrite=0/1,
-default 1) plus PID 1 handle_user_abort diagnostic logging so any fatal EL0
-SIGBUS/SIGSEGV prints exact pc, lr, far, esr, and vm_fault code.
+default 1), rate-limited EL0 unhandled-instruction (SIGILL) logger, plus PID 1
+handle_user_abort diagnostic logging.
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -884,5 +884,81 @@
+@@ -884,5 +884,102 @@
  	return false;
  }
 +
@@ -58,6 +58,27 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +}
 +
 +static void
++w201ds_el0_log_undef(arm_saved_state_t *state, uint32_t instr)
++{
++	static uint32_t seen[32];
++	static uint32_t seen_count = 0;
++	uint32_t n = seen_count < 32U ? seen_count : 32U;
++	for (uint32_t i = 0; i < n; i++) {
++		if (seen[i] == instr) {
++			return;
++		}
++	}
++	if (seen_count < 32U) {
++		seen[seen_count++] = instr;
++	}
++	printf("W201DS EL0 UNDEF: pid=%d pc=0x%llx lr=0x%llx insn=0x%08x\n",
++	    proc_pid(current_proc()),
++	    (unsigned long long)get_saved_state_pc(state),
++	    (unsigned long long)get_saved_state_lr(state),
++	    (unsigned)instr);
++}
++
++static void
 +w201ds_el0_strip_pac_page(uint64_t pc)
 +{
 +	vm_map_t map = current_map();
@@ -87,7 +108,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  #endif /* W201DS_SOFT_PAC */
  
  void
-@@ -1324,6 +1400,8 @@
+@@ -1324,7 +1421,12 @@
  #if defined(W201DS_SOFT_PAC)
  	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
  		instr = *((uint32_t *)get_saved_state_pc(state));
@@ -96,7 +117,11 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	}
  	if (w201ds_emulate_armv83(state, instr)) {
  		return;
-@@ -2072,6 +2150,16 @@
++	}
++	if (!PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
++		w201ds_el0_log_undef(state, instr);
+ 	}
+@@ -2072,6 +2174,16 @@
  #endif
  
  	codes[1] = fault_addr;
