@@ -84,8 +84,15 @@ static void publish(IOService *gpu) {
         note("E5METALREG FAIL allocation base=%s", baseName);
         return;
     }
+    // The plugin runs in WindowServer and its bridge opens E5MaliG1 from there.
+    // Match Macos27Services' AKS sandbox-grant convention for the macOS
+    // processes that discover Metal; the iPadOS names are not present here.
+    static const char clients[] =
+        "WindowServer,WebKit.GPU,com.apple.WebKit.GPU,replayd";
+    gpu->setProperty("NativeSandboxGrantProcess", clients);
     accelerator->setProperty("MetalPluginName", "NativeE5Metal");
     accelerator->setProperty("MetalPluginClassName", "NativeE5MetalDevice");
+    accelerator->setProperty("NativeSandboxGrantProcess", clients);
     if (!accelerator->attach(gpu)) {
         accelerator->release();
         accelerator = nullptr;
