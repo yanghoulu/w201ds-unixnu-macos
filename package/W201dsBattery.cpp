@@ -23,6 +23,7 @@
 extern "C" {
 volatile uint32_t w201ds_display_rot_flags = 0;
 volatile int32_t  w201ds_battery_stats[8]  = {0};
+void w201ds_pmic_wdt_test(uint32_t mode);
 }
 
 namespace {
@@ -39,7 +40,11 @@ constexpr uint32_t kAdiWriteChanOffset = 0x20000U;
 constexpr uint16_t kPmicWdtLoadLow     = 0x0040U;
 constexpr uint16_t kPmicWdtLoadHigh    = 0x0044U;
 constexpr uint16_t kPmicWdtCtrl        = 0x0048U;
+constexpr uint16_t kPmicWdtIntClr      = 0x004CU;
+constexpr uint16_t kPmicWdtIntRaw      = 0x0050U;
 constexpr uint16_t kPmicWdtLock        = 0x0060U;
+constexpr uint16_t kPmicModuleEn0      = 0x2008U;
+constexpr uint16_t kPmicRtcClkEn0      = 0x2010U;
 constexpr uint16_t kPmicFguVoltVal     = 0x0820U; // SC27XX_FGU_VOLTAGE
 constexpr uint16_t kPmicFguCurtVal     = 0x082CU; // SC27XX_FGU_CURRENT
 constexpr uint16_t kPmicPowerPdHw      = 0x2020U;
@@ -388,6 +393,11 @@ void batteryWorker(void *, wait_result_t)
     }
     w201ds_battery_stats[0] = 1;
 
+    uint32_t wdtTest = 0;
+    if (PE_parse_boot_argn("w201ds-pmic-wdt-test", &wdtTest, sizeof(wdtTest)) && wdtTest) {
+        w201ds_pmic_wdt_test(wdtTest);
+    }
+
     IOService *platform = IOService::getPlatform();
     if (!platform) {
         w201ds_battery_stats[0] = -2;
@@ -467,6 +477,48 @@ extern "C" void w201ds_adi_write16(uint16_t reg, uint16_t val)
     if (gAdiLock) {
         IOLockUnlock(gAdiLock);
     }
+}
+
+extern "C" void w201ds_pmic_wdt_test(uint32_t mode)
+{
+    if (!gAdiVa && !w201ds_adi_init()) {
+        printf("W201DS PMIC WDT test: ADI init failed\n");
+        return;
+    }
+
+    uint16_t lock0 = w201ds_adi_read16(kPmicWdtLock);
+    uint16_t ctrl0 = w201ds_adi_read16(kPmicWdtCtrl);
+    uint16_t loadLow0 = w201ds_adi_read16(kPmicWdtLoadLow);
+    uint16_t loadHigh0 = w201ds_adi_read16(kPmicWdtLoadHigh);
+    uint16_t intRaw0 = w201ds_adi_read16(kPmicWdtIntRaw);
+    uint16_t module0 = w201ds_adi_read16(kPmicModuleEn0);
+    uint16_t rtc0 = w201ds_adi_read16(kPmicRtcClkEn0);
+    printf("W201DS PMIC WDT test: mode=%u lock=%04x ctrl=%04x load=%04x%04x int=%04x mod=%04x rtc=%04x\n",
+        (unsigned)mode,
+        (unsigned)lock0,
+        (unsigned)ctrl0,
+        (unsigned)loadHigh0,
+        (unsigned)loadLow0,
+        (unsigned)intRaw0,
+        (unsigned)module0,
+        (unsigned)rtc0);
+
+    if (mode < 2) {
+        return;
+    }
+
+    w201ds_adi_write16(kPmicWdtLock, 0xE551U);
+    w201ds_adi_write16(kPmicWdtCtrl, (uint16_t)(ctrl0 & ~0x000BU));
+    w201ds_adi_write16(kPmicWdtIntClr, 0x0009U);
+    w201ds_adi_write16(kPmicWdtLock, 0x0000U);
+
+    uint16_t ctrl1 = w201ds_adi_read16(kPmicWdtCtrl);
+    uint16_t intRaw1 = w201ds_adi_read16(kPmicWdtIntRaw);
+    uint16_t lock1 = w201ds_adi_read16(kPmicWdtLock);
+    printf("W201DS PMIC WDT test: disabled ctrl=%04x int=%04x lock=%04x\n",
+        (unsigned)ctrl1,
+        (unsigned)intRaw1,
+        (unsigned)lock1);
 }
 
 extern "C" void w201ds_pmic_poweroff(void)
