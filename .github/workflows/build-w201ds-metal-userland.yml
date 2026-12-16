@@ -6,6 +6,7 @@ on:
     paths:
       - 'metal/build-native-bridge.sh'
       - 'metal/build-metal-plugin.sh'
+      - 'metal/build-mesa-panvk.sh'
       - 'metal/metal/**'
       - '.github/workflows/build-w201ds-metal-userland.yml'
   workflow_dispatch:
@@ -46,7 +47,7 @@ jobs:
         run: |
           git init e5
           git -C e5 remote add origin https://github.com/Enceka/UniXNU-e5.git
-          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit }}"
+          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit || '4643951c8de27ee0a8f4291db4acdca7a46186b7' }}"
           git -C e5 checkout --detach FETCH_HEAD
           git -C e5 log -1 --oneline
 
@@ -81,17 +82,110 @@ jobs:
           path: ${{ runner.temp }}/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a
           if-no-files-found: error
 
-      - name: Build macOS NativeE5Metal bundle
+  build-mesa-panvk:
+    name: Build e5-patched Mesa PanVK ICD for macOS arm64
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode || '26.6' }}.app/Contents/Developer
+    steps:
+      - name: Checkout W201DS board repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Checkout pinned Enceka/UniXNU-e5 input manifest
+        run: |
+          git init e5
+          git -C e5 remote add origin https://github.com/Enceka/UniXNU-e5.git
+          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit || '4643951c8de27ee0a8f4291db4acdca7a46186b7' }}"
+          git -C e5 checkout --detach FETCH_HEAD
+          git -C e5 log -1 --oneline
+
+      - name: Install Mesa build dependencies
+        run: |
+          brew install llvm lld ninja bison flex pkg-config glslang spirv-tools spirv-llvm-translator libclc vulkan-headers
+          python3 -m venv "$RUNNER_TEMP/mesa-venv"
+          "$RUNNER_TEMP/mesa-venv/bin/pip" install --upgrade pip
+          "$RUNNER_TEMP/mesa-venv/bin/pip" install meson mako pyyaml packaging ply
+          "$RUNNER_TEMP/mesa-venv/bin/meson" --version
+          "$(brew --prefix llvm)/bin/llvm-config" --version
+          ls "$(brew --prefix libclc)/share/pkgconfig"
+
+      - name: Prepare patched e5 GPU sources
+        run: |
+          python3 e5/scripts/prepare-e5-gpu-sources.py \
+            --output "$RUNNER_TEMP/e5-sources" \
+            | tee "$RUNNER_TEMP/e5-sources.json"
+
+      - name: Build Mesa PanVK ICD
+        env:
+          MESA_VENV: ${{ runner.temp }}/mesa-venv
+          JOBS: "4"
+        run: |
+          bash device/metal/build-mesa-panvk.sh \
+            "$GITHUB_WORKSPACE/e5" \
+            "$RUNNER_TEMP/e5-sources" \
+            "$RUNNER_TEMP/mesa-panvk-build"
+
+      - name: Upload Mesa PanVK ICD
+        uses: actions/upload-artifact@v4
+        with:
+          name: w201ds-libvulkan-panfrost-macos
+          path: ${{ runner.temp }}/mesa-panvk-build/libvulkan_panfrost.dylib
+          if-no-files-found: error
+
+  build-native-e5-metal:
+    name: Build signed NativeE5Metal bundle with PanVK ICD
+    needs: [build-native-metal-bridge, build-mesa-panvk]
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode || '26.6' }}.app/Contents/Developer
+    steps:
+      - name: Checkout W201DS board repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Checkout pinned Enceka/UniXNU-e5 input manifest
+        run: |
+          git init e5
+          git -C e5 remote add origin https://github.com/Enceka/UniXNU-e5.git
+          git -C e5 fetch --depth 1 origin "${{ inputs.e5_commit || '4643951c8de27ee0a8f4291db4acdca7a46186b7' }}"
+          git -C e5 checkout --detach FETCH_HEAD
+          git -C e5 log -1 --oneline
+
+      - name: Prepare patched e5 GPU sources
+        run: |
+          python3 e5/scripts/prepare-e5-gpu-sources.py \
+            --output "$RUNNER_TEMP/e5-sources" \
+            | tee "$RUNNER_TEMP/e5-sources.json"
+
+      - name: Download NativeMetalBridge
+        uses: actions/download-artifact@v4
+        with:
+          name: w201ds-native-metal-bridge-macos
+          path: ${{ runner.temp }}/native-metal-bridge
+
+      - name: Download Mesa PanVK ICD
+        uses: actions/download-artifact@v4
+        with:
+          name: w201ds-libvulkan-panfrost-macos
+          path: ${{ runner.temp }}/mesa-panvk-build
+
+      - name: Build signed macOS NativeE5Metal bundle
         run: |
           bash device/metal/build-metal-plugin.sh \
             "$GITHUB_WORKSPACE/e5" \
             "$RUNNER_TEMP/e5-sources" \
-            "$RUNNER_TEMP/native-metal-bridge-build/target/aarch64-apple-darwin/release/libnative_metal_bridge.a" \
-            "$RUNNER_TEMP/native-e5-metal-bundle"
+            "$RUNNER_TEMP/native-metal-bridge/libnative_metal_bridge.a" \
+            "$RUNNER_TEMP/native-e5-metal-bundle" \
+            "$RUNNER_TEMP/mesa-panvk-build/libvulkan_panfrost.dylib"
 
-      - name: Upload NativeE5Metal bundle
+      - name: Upload NativeE5Metal bundle and CDHashes
         uses: actions/upload-artifact@v4
         with:
           name: w201ds-native-e5-metal-bundle
-          path: ${{ runner.temp }}/native-e5-metal-bundle/NativeE5Metal.bundle
+          path: ${{ runner.temp }}/native-e5-metal-bundle
           if-no-files-found: error

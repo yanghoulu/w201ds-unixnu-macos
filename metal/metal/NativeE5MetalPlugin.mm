@@ -7,8 +7,11 @@
 #include <TargetConditionals.h>
 #include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "NativeBridgeMetalFrontend.h"
 

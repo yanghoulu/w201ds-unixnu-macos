@@ -69,19 +69,42 @@ FRAMEWORKS=(
   "${FRAMEWORKS[@]}" -o "$BUNDLE/Contents/MacOS/NativeE5Metal"
 
 cp "$PLUGIN_DIR/Info.plist" "$BUNDLE/Contents/Info.plist"
+strip -x "$BUNDLE/Contents/MacOS/NativeE5Metal"
 if [ -n "$ICD" ]; then
     [ -f "$ICD" ] || { echo "missing ICD: $ICD" >&2; exit 1; }
     cp "$ICD" "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib"
-fi
-
-codesign --force --sign - --identifier com.e5.NativeE5Metal \
-    "$BUNDLE/Contents/MacOS/NativeE5Metal"
-if [ -n "$ICD" ]; then
-    codesign --force --sign - --identifier com.e5.NativeE5Metal.icd \
+    strip -x "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib"
+    codesign --force --sign - --pagesize 4096 --identifier com.e5.NativeE5Metal.icd \
         "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib"
 fi
 
+# Sign the bundle as a whole (its main executable is the plugin).  The ICD is
+# signed first so the bundle's resource seal covers its final bytes.  The W201DS
+# owner trust module uses 4 KiB-page code hashes, like the boot addon tools.
+codesign --force --sign - --pagesize 4096 --identifier com.e5.NativeE5Metal "$BUNDLE"
+codesign --verify --strict "$BUNDLE"
+plugin_detail="$(codesign --display --verbose=4 "$BUNDLE" 2>&1)"
+echo "$plugin_detail" | grep -q '^Page size=4096$' || {
+    echo "plugin signature is not 4 KiB-page" >&2; exit 1;
+}
+plugin_cdhash="$(echo "$plugin_detail" | awk -F= '/^CDHash=/{print $2; exit}')"
+[ ${#plugin_cdhash} -eq 40 ] || { echo "bad plugin CDHash: $plugin_cdhash" >&2; exit 1; }
+{
+    echo "plugin $plugin_cdhash"
+    if [ -n "$ICD" ]; then
+        icd_detail="$(codesign --display --verbose=4 \
+            "$BUNDLE/Contents/MacOS/libvulkan_panfrost.dylib" 2>&1)"
+        echo "$icd_detail" | grep -q '^Page size=4096$' || {
+            echo "ICD signature is not 4 KiB-page" >&2; exit 1;
+        }
+        icd_cdhash="$(echo "$icd_detail" | awk -F= '/^CDHash=/{print $2; exit}')"
+        [ ${#icd_cdhash} -eq 40 ] || { echo "bad ICD CDHash: $icd_cdhash" >&2; exit 1; }
+        echo "icd $icd_cdhash"
+    fi
+} > "$OUT/cdhashes.txt"
+
 echo "Built $BUNDLE"
 ls -l "$BUNDLE/Contents/MacOS"
+cat "$OUT/cdhashes.txt"
 codesign --display --verbose=4 "$BUNDLE/Contents/MacOS/NativeE5Metal" 2>&1 | \
     sed -n '1,6p' || true
