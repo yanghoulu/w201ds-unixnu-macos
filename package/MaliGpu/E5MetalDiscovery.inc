@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Opt-in Metal accelerator publication for E5MaliG1.
 //
-// macOS 27's IOGPU Metal discovery enumerates IOServiceMatching("IOAccelerator")
-// (IOGraphicsFamily).  The original E5 iPadOS 17 path used IOAcceleratorES and
-// OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily").  Keep the same
-// accelerator ABI, but select the accelerator base that this kernel provides;
-// no iPadOS-only kext load is required.
+// macOS 27.3's IOGPU Metal discovery uses the original IOAcceleratorES path
+// (IOAcceleratorES -> MetalPluginName -> NSBundle -> principal class ->
+// initWithAcceleratorPort:), the same discovery the validated macOS Adreno
+// Metal reference uses.  Publishing a plain IOGraphicsFamily IOAccelerator
+// left the accelerator invisible to WindowServer (observed through metal9:
+// E5METALREG PASS but zero "E5MALI1 client up" entries in the serial log).
+// Prefer IOAcceleratorES; keep IOAccelerator only as a fallback.
 extern "C" kmod_info_t g_kernel_kmod_info;
+extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *);
 namespace E5MetalDiscovery {
 class Meta;
 static const OSMetaClass *meta;
@@ -36,31 +39,47 @@ static void publish(IOService *gpu) {
     if (attempted) return;
     attempted = true;
 
-    const char *baseName = nullptr;
+    static const char *const candidates[] = {"IOAcceleratorES", "IOAccelerator"};
     const OSMetaClass *parent = nullptr;
-    static const char *const candidates[] = {"IOAccelerator", "IOAcceleratorES"};
+    const char *baseName = nullptr;
+
+    // Resolve a prelinked class first.  As with GopDisplay, only ask kextd to
+    // load IOGPUFamily when IOAcceleratorES is genuinely absent: a kext load
+    // from this early context can block the boot.
+    {
+        const OSSymbol *preferred = OSSymbol::withCString(candidates[0]);
+        const OSMetaClass *preferredMeta =
+            preferred ? OSMetaClass::getMetaClassWithName(preferred) : nullptr;
+        if (preferred) preferred->release();
+        if (!preferredMeta) {
+            kern_return_t loaded = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
+            note("E5METALREG IOGPUFamily load=%x", loaded);
+        }
+    }
+
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
         const char *candidate = candidates[i];
         const OSSymbol *name = OSSymbol::withCString(candidate);
-        parent = name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
+        const OSMetaClass *candidateMeta =
+            name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
         if (name) name->release();
-        if (parent) {
-            baseName = candidate;
-            break;
+        if (!candidateMeta) continue;
+        const uint32_t candidateSize = candidateMeta->getClassSize();
+        if (candidateSize != sizeof(IOService)) {
+            note("E5METALREG SKIP base=%s size=%u expected=%u", candidate,
+                 candidateSize, (unsigned)sizeof(IOService));
+            continue;
         }
+        parent = candidateMeta;
+        baseName = candidate;
+        break;
     }
     if (!parent) {
-        note("E5METALREG FAIL accelerator base IOAccelerator/IOAcceleratorES");
-        return;
-    }
-    if (parent->getClassSize() != sizeof(IOService)) {
-        note("E5METALREG FAIL superclass %s size=%u expected=%u", baseName,
-             parent->getClassSize(), (unsigned)sizeof(IOService));
+        note("E5METALREG FAIL accelerator base IOAcceleratorES/IOAccelerator");
         return;
     }
 
-    // Preserve Apple's accelerator class name if present; IOGPU matches the
-    // IOAccelerator base rather than the concrete class name.
+    // Preserve Apple's accelerator class name if present.
     const OSSymbol *compat = OSSymbol::withCString("AGXAccelerator");
     const bool taken = compat && OSMetaClass::getMetaClassWithName(compat);
     if (compat) compat->release();
