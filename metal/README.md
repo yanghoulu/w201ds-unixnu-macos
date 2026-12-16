@@ -18,10 +18,15 @@ macOS 27.3 arm64 环境。它不依赖 e5 的私有 `e5-xnu` 仓库。
 
 1. `build-native-bridge.sh`: 在 macOS 上为 `aarch64-apple-darwin` 构建
    e5-patched `metal2vulkan` 的 Rust 静态桥 `libnative_metal_bridge.a`。
-   该脚本由 `.github/workflows/build-w201ds-metal-userland.yml` 调用。
-2. 后续：用同一份已打补丁的源构建 Mesa PanVK（`panfrost-kmds=e5`，
-   IOKit 服务名 `E5MaliG1`）、MaliMetal 前端与 macOS `IOGPUMetalDevice` shim，
-   打包 Metal 插件并加入 NGPUADD2 部署与 TrustCache。
+   该脚本由 `.github/workflows/build-w201ds-metal-userland.yml` 调用，已成功。
+2. `build-mesa-panvk.sh`: 用 `scripts/gpu/darwin-compat` 构建 e5-drmuapi 依赖，
+   先在 macOS 上构建同源 host 工具（`mesa_clc`、`vtn_bindgen2`、
+   `panfrost_compile`，启用 LLVM），再用 e5 manifest 的 `mesa-clc=system` /
+   `precomp-compiler=system` / `llvm=disabled` 选项构建 PanVK ICD
+   （`panfrost-kmds=e5`，IOKit 服务名 `E5MaliG1`）。
+   该脚本由 `.github/workflows/build-w201ds-metal-mesa.yml` 调用。
+3. 后续：用同一份已打补丁的源构建 MaliMetal 前端与 macOS
+   `IOGPUMetalDevice` shim，打包 Metal 插件并加入 NGPUADD2 部署与 TrustCache。
 
 ## 本地复现
 
