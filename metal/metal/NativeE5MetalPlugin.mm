@@ -79,6 +79,11 @@ static NSString *shaderCache() {
         char path[1024]; size_t bytes = confstr(selector, path, sizeof(path));
         if (bytes && bytes < sizeof(path)) [parents addObject:[NSString stringWithUTF8String:path]];
     }
+#if TARGET_OS_OSX
+    // WindowServer is a root daemon with its own sandbox. A shared temporary
+    // cache is writable even when the per-user cache directory is not.
+    [parents addObject:@"/private/var/tmp"];
+#endif
     if (NSTemporaryDirectory()) [parents addObject:NSTemporaryDirectory()];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
     for (NSString *parent in parents) {
