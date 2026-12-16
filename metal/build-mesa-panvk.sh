@@ -95,6 +95,13 @@ if ! CCC_OVERRIDE_OPTIONS='# +-Wl,-undefined,dynamic_lookup' \
     tail -60 "$OUT/logs/host-build.log" >&2
     exit 1
 fi
+for tool in mesa_clc vtn_bindgen2 panfrost_compile; do
+    if [ ! -x "$OUT/host-prefix/bin/$tool" ]; then
+        echo "host tool not installed: $tool" >&2
+        ls -l "$OUT/host-prefix/bin" >&2 || true
+        exit 1
+    fi
+done
 
 # ---------------------------------------------------------------------------
 # Target pass: e5-manifest options, using the host tools as system tools.
