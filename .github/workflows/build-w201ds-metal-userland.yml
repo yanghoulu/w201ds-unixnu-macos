@@ -4,7 +4,7 @@ on:
   push:
     branches: [w201ds-mali-driver]
     paths:
-      - 'metal/**'
+      - 'metal/build-native-bridge.sh'
       - '.github/workflows/build-w201ds-metal-userland.yml'
   workflow_dispatch:
     inputs:
