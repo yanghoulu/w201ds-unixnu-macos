@@ -1787,6 +1787,16 @@ tb710fu_shell_unlink(const char *path)
     return error;
 }
 
+/* mem_actual is XNU's highest physical address + 1 (osfmk/arm64/sptm/arm_init_sptm.c).
+ * Expose it through a C-linkage function: the C++ driver cannot redeclare it
+ * after <vm/pmap.h> has already declared it with C++ linkage. */
+extern uint64_t mem_actual;
+uint64_t
+tb710fu_mem_actual(void)
+{
+    return mem_actual;
+}
+
 /* size/mode/uid/gid/type without opening the file: VNOP_GETATTR is allowed to
  * come without a preceding open, which keeps this usable on directories and on
  * paths the caller may not write. */int
