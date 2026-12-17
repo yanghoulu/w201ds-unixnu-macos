@@ -75,7 +75,7 @@ extern "C" int tb710fu_shell_cat(const char *path);
 extern "C" int tb710fu_shell_ls(const char *path);
 extern "C" int tb710fu_shell_cat_newest(const char *dir, const char *prefix);
 extern "C" int tb710fu_shell_unlink(const char *path);
-extern "C" uint64_t tb710fu_mem_actual(void);
+extern "C" uint64_t tb710fu_phys_memory_top(void);
 static void e5MaybeStartMetalLog();
 
 // ---------------------------------------------------------------------------
@@ -308,7 +308,7 @@ static bool start() {
         // e5's reference hardware used a fixed 2..4 GiB window.  W201DS
         // (and any same-class device) can allocate IOSurface pages above
         // 4 GiB; use XNU's runtime highest-physical-address+1 instead.
-        uint64_t limit = (tb710fu_mem_actual() + 4095ull) & ~4095ull;
+        uint64_t limit = (tb710fu_phys_memory_top() + 4095ull) & ~4095ull;
         if (limit <= base) limit = 0x100000000ull;
         top = limit;
         count = (size_t)((top - base) >> 12);

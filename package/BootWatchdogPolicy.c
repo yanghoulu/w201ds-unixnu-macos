@@ -1787,14 +1787,15 @@ tb710fu_shell_unlink(const char *path)
     return error;
 }
 
-/* mem_actual is XNU's highest physical address + 1 (osfmk/arm64/sptm/arm_init_sptm.c).
- * Expose it through a C-linkage function: the C++ driver cannot redeclare it
- * after <vm/pmap.h> has already declared it with C++ linkage. */
-extern uint64_t mem_actual;
+/* Top of XNU's kernel-managed physical range: gPhysSize is a size starting at
+ * gPhysBase on this port (arm_init_sptm.c:1682). Expose the sum through a
+ * C-linkage function; the C++ driver cannot redeclare these globals after
+ * <vm/pmap.h> has declared them with C++ linkage. */
+extern unsigned long gPhysBase, gPhysSize;
 uint64_t
-tb710fu_mem_actual(void)
+tb710fu_phys_memory_top(void)
 {
-    return mem_actual;
+    return (uint64_t)gPhysBase + (uint64_t)gPhysSize;
 }
 
 /* size/mode/uid/gid/type without opening the file: VNOP_GETATTR is allowed to
