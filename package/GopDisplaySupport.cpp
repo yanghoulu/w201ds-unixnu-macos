@@ -1059,6 +1059,13 @@ uint32_t scanoutWord(volatile uint32_t *base, uint32_t offset)
 extern "C" bool native_legacy_prepare_scanout(void)
 {
     if (gScanoutDisabled) return true;
+    /* 0xae01000 is the SM8650/caihong INTF window; reading its frame
+     * counters raises a synchronous external abort on W201DS.  When
+     * scanout-hz pins the nominal rate (the builder always sets it) the
+     * wait has no useful hardware counter to observe: skip it rather than
+     * touching the wrong display controller. */
+    uint32_t forcedHz = 0;
+    if (PE_parse_boot_argn("scanout-hz", &forcedHz, sizeof(forcedHz)) && forcedHz) return true;
     volatile uint32_t *ctl = scanoutCtl();
     if (!ctl) return true;   /* no window: keep the previous behaviour rather than fail a swap */
 
