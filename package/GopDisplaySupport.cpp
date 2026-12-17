@@ -2000,7 +2000,10 @@ extern "C" void native_legacy_retirement_observed(IOService *display)
     gRetirements = gRetirements + 1;
     if (!gRetireLogged) {
         gRetireLogged = true;
-        tb710fu_gop_blank_now();
+        /* Do NOT blank the boot framebuffer here: this runs immediately after
+         * the first accepted swap has been copied to scanout, and filling it
+         * with opaque black wipes the first real WindowServer frame (the
+         * display then looks black although the compositor is alive). */
         printf("TB710FU GopDisplay: first retirement display=%p retires=%llu\n",
                (void *)display, (unsigned long long)gRetirements);
     }
