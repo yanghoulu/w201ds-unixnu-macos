@@ -270,11 +270,19 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 
     // sprd_spi_init_hw: CPOL=0 CPHA=0 -> NG_TX, eight-bit channel length.
     uint32_t ctl0 = spiRd(kSpiCtl0);
+    static bool beforeLogged;
+    if (!beforeLogged) {
+        beforeLogged = true;
+        printf("W201DS Touch: SPI ctl0 before=%08x\n", ctl0);
+    }
     ctl0 &= ~((1U << 13) | (1U << 1) | (1U << 0));  // SCK_REV/NG_TX/NG_RX
     ctl0 |= (1U << 1);                               // CPHA=0 -> NG_TX
     ctl0 &= ~(0x1FU << 2);                           // CHNL_LEN
     ctl0 |= (8U << 2);                               // 8 bits per word
-    ctl0 &= ~(0xFU << 8);                            // CSN=0, CS0_VALID=0 -> CS low
+    // Match Linux: spi_setup's set_cs(deassert) sets CSN_MASK=0xF, then the
+    // transfer's set_cs(assert) clears ONLY CS0_VALID (bit 8) -> 0xE00 field.
+    ctl0 |= (0xFU << 8);                             // CSN_MASK
+    ctl0 &= ~(1U << 8);                              // CS0_VALID=0 -> CS low
     spiWr(kSpiCtl0, ctl0);
 
     uint32_t ctl7 = spiRd(kSpiCtl7);
