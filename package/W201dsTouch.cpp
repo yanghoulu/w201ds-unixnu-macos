@@ -638,6 +638,20 @@ void touchWorker(void *, wait_result_t)
         *apApbSet = (1U << 6) | (1U << 19);  // spi1_eb + spi1_lfin_eb
         __asm__ volatile("dsb sy" ::: "memory");
         IODelay(20);
+        // UMS9620 apapb resets use sprd_sc_reset_ops: assert writes BIT(5)
+        // to APAPB base + 0x0004 + 0x1000 (0x20101004), deassert writes BIT(5)
+        // to base + 0x0004 + 0x2000 (0x20102004).  A controller left in an
+        // unknown bootloader state may never assert TX_END until reset.
+        volatile uint32_t *apApbResetSet = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x1004U);
+        volatile uint32_t *apApbResetClr = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x2004U);
+        *apApbResetSet = (1U << 5);
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(20);
+        *apApbResetClr = (1U << 5);
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(100);
+        printf("W201DS Touch: SPI1 soft reset done set=%08x clr=%08x\n",
+               *apApbResetSet, *apApbResetClr);
         clkMap->release();
     } else {
         OSSafeReleaseNULL(clkMap);
