@@ -772,7 +772,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          'extern "C" void native_legacy_vblank_stop(void);\n'
          'extern "C" unsigned native_legacy_vblank_hz(void);\n'
          'extern "C" uint64_t native_legacy_vblank_edge(void);\n'
-         'extern "C" bool native_legacy_vblank_active(void);\n'),
+         'extern "C" bool native_legacy_vblank_active(void);\n'
+         'extern "C" bool native_legacy_software_vsync(void);\n'),
         # The tick must run while the panel is raising vblanks, whether or not a client has
         # registered. The original platform subclass called the family's vsync sender directly from
         # the panel's vblank for exactly this reason: the render server needs to receive a vblank
@@ -783,7 +784,10 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '    void armVsync() {\n'
          '        // A live hardware vblank is reason enough on its own: the sender below walks its own\n'
          '        // client list, so an empty list costs nothing and the compositor gets the first one.\n'
-         '        if(!vsyncTimer || vsyncArmed || (!vsyncWanted() && !native_legacy_vblank_active()))return;\n'),
+         '        // W201DS has no usable hardware vblank (GIC attach fails), so with the rate pinned\n'
+         '        // from boot args the work-loop timer itself is the software vblank source.\n'
+         '        if(!vsyncTimer || vsyncArmed || (!vsyncWanted() && !native_legacy_vblank_active() &&\n'
+         '            !native_legacy_software_vsync()))return;\n'),
         ('        vsyncArmed=false;\n'
          '        if(!vsyncTimer)return;\n'
          '        if(!vsyncWanted()){native_legacy_vsync_observed(2,vsyncHz);return;}\n',
@@ -792,7 +796,8 @@ OSDefineOperatorMethods(NativeLegacyDisplay)'''
          '        // Keep ticking while the hardware raises vblanks even with no registered client, so a\n'
          '        // compositor that needs a vblank to learn it wants them is not starved of the first.\n'
          '        const bool live=native_legacy_vblank_active();\n'
-         '        if(!vsyncWanted() && !live){native_legacy_vsync_observed(2,vsyncHz);return;}\n'),
+         '        if(!vsyncWanted() && !live && !native_legacy_software_vsync()){\n'
+         '            native_legacy_vsync_observed(2,vsyncHz);return;}\n'),
         # The vblank subscription outlives no display object: stop it with the tick that consumes it.
         # Leaving the interrupt enabled after stopVsync() would keep firing into a torn-down handler
         # for as long as the DPU scans, which is exactly the window in which the object is freed.

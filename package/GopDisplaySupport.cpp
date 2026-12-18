@@ -1715,6 +1715,22 @@ extern "C" bool native_legacy_vblank_active(void)
     return gVblankActive;
 }
 
+/* W201DS has no usable hardware vblank: armcpu_spi_attach(GIC 115) fails, so
+ * gVblankActive stays false.  The refresh rate is pinned from boot args
+ * (the builder sets vsync=60 / scanout-hz=60), so the work-loop timer must
+ * also serve as the software vblank source before a client has registered.
+ * Without this the timer can never be armed and WindowServer spins after
+ * its first swap waiting for the display-link notification. */
+extern "C" bool native_legacy_software_vsync(void)
+{
+    static int active = -1;
+    if (active < 0) {
+        uint32_t hz = 0;
+        active = (PE_parse_boot_argn("vsync", &hz, sizeof(hz)) && hz) ? 1 : 0;
+    }
+    return active == 1;
+}
+
 /* The INTF measurement spans eight frames. A single late or missed interrupt
  * changes the observed phase but must never change the advertised rate. */
 extern "C" unsigned native_legacy_vblank_hz(void)
