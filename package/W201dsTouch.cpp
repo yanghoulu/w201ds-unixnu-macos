@@ -38,15 +38,22 @@ constexpr uint64_t kSpiMapSize         = 0x00001000ULL;
 
 // Unisoc sprd,sc9860-spi / ums9620-spi register offsets (drivers/spi/spi-sprd.c)
 constexpr uint32_t kSpiTxd             = 0x00U;
+constexpr uint32_t kSpiClkd            = 0x04U;
 constexpr uint32_t kSpiCtl0            = 0x08U;
 constexpr uint32_t kSpiCtl1            = 0x0CU;
+constexpr uint32_t kSpiCtl5            = 0x1CU;
+constexpr uint32_t kSpiIntClr          = 0x24U;
+constexpr uint32_t kSpiIntRawSts       = 0x28U;
 constexpr uint32_t kSpiSts2            = 0x34U;
+constexpr uint32_t kSpiFifoRst         = 0x48U;
+constexpr uint32_t kSpiCtl7            = 0x4CU;
 constexpr uint32_t kSpiCtl8            = 0x54U;
 constexpr uint32_t kSpiCtl9            = 0x58U;
-constexpr uint32_t kSpiCtl12           = 0x64U;
 
-constexpr uint32_t kSpiStsRxEmpty      = (1U << 5);
+constexpr uint32_t kSpiIntTxEnd        = (1U << 8);
+constexpr uint32_t kSpiIntRxEnd        = (1U << 9);
 constexpr uint32_t kSpiStsBusy         = (1U << 8);
+constexpr uint32_t kSpiFifoBytes       = 32U;
 
 // Native panel resolution from DT (himax,panel-coords = 0..1199 x 0..1919)
 constexpr uint16_t kPanelMaxX          = 1199U;
@@ -248,57 +255,93 @@ void dispatchPointerReport(bool pressed, uint16_t rawX, uint16_t rawY)
     w201ds_touch_stats[5] = w201ds_touch_stats[5] + 1;
 }
 
-// Unisoc SPI PIO full-duplex 8-bit transfer (CS0 active low)
+// Unisoc SPI PIO 8-bit full-duplex transfer, following Linux
+// drivers/spi/spi-sprd.c sprd_spi_txrx_bufs (the previous STS2 FIFO-bit guess
+// never completed). Registers: CTL0=0x8 CTL1=0xc CTL5=0x1c CTL7=0x4c
+// CTL8=0x54 CTL9=0x58 INT_CLR=0x24 INT_RAW_STS=0x28 STS2=0x34 FIFO_RST=0x48.
 bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 {
     if (!gSpiVa || len == 0 || len > 256) {
         return false;
     }
-    // Configure 8-bit mode, CS0 asserted (bit 8 = 0 selects CS0, bit 11:8 = 0xE -> CS0 low)
+    volatile uint8_t *txd = gSpiVa + kSpiTxd;
+
+    // sprd_spi_init_hw: CPOL=0 CPHA=0 -> NG_TX, eight-bit channel length.
     uint32_t ctl0 = spiRd(kSpiCtl0);
-    ctl0 = (ctl0 & ~0x00001F7CU) | (8U << 2) | (0xEU << 8); // 8-bit, CS0 active low, mode 0
+    ctl0 &= ~((1U << 13) | (1U << 1) | (1U << 0));  // SCK_REV/NG_TX/NG_RX
+    ctl0 |= (1U << 1);                               // CPHA=0 -> NG_TX
+    ctl0 &= ~(0x1FU << 2);                           // CHNL_LEN
+    ctl0 |= (8U << 2);                               // 8 bits per word
+    ctl0 &= ~(0xFU << 8);                            // CSN=0, CS0_VALID=0 -> CS low
     spiWr(kSpiCtl0, ctl0);
 
-    // Enable both TX and RX modes in CTL1 (bit 12 = RX, bit 13 = TX)
-    uint32_t ctl1 = spiRd(kSpiCtl1);
-    spiWr(kSpiCtl1, (ctl1 & ~0x3000U) | 0x3000U);
+    uint32_t ctl7 = spiRd(kSpiCtl7);
+    ctl7 &= ~(0x7U << 3);                            // SPI 4-wire mode
+    ctl7 &= ~(1U << 15);                             // no dual data line
+    spiWr(kSpiCtl7, ctl7);
+    spiWr(kSpiCtl5, 1U);                             // word delay 1*4+10 clocks
+    spiWr(kSpiFifoRst, 1U);
+    spiWr(kSpiFifoRst, 0U);
+    spiWr(kSpiClkd, 9U);                             // 192 MHz/(2*10)=9.6 MHz
+    spiWr(kSpiIntClr, kSpiIntTxEnd | kSpiIntRxEnd);
 
-    // Drain any stale RX bytes
-    for (uint32_t d = 0; d < 64 && (spiRd(kSpiSts2) & kSpiStsRxEmpty) == 0; ++d) {
-        (void)spiRd(kSpiTxd);
+    uint32_t ctl1 = spiRd(kSpiCtl1);
+    ctl1 &= ~0x3000U;
+    ctl1 |= 0x2000U | (rx ? 0x1000U : 0U);           // TX | optional RX mode
+    spiWr(kSpiCtl1, ctl1);
+
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        printf("W201DS Touch: SPI init ctl0=%08x ctl1=%08x ctl7=%08x ctl5=%u clkd=%u\n",
+               spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl7),
+               (unsigned)spiRd(kSpiCtl5), (unsigned)spiRd(kSpiClkd));
     }
 
-    // Set transfer byte count in CTL8/CTL9 and kick SW_TX_REQ
-    spiWr(kSpiCtl8, 0);
-    spiWr(kSpiCtl9, len & 0xFFFFU);
-    spiWr(kSpiCtl12, 0x03U); // SW_RX_REQ | SW_TX_REQ
+    bool ok = true;
+    uint32_t done = 0;
+    while (done < len) {
+        uint32_t n = len - done;
+        if (n > kSpiFifoBytes) n = kSpiFifoBytes;
+        uint32_t ctl8 = spiRd(kSpiCtl8);
+        ctl8 = (ctl8 & ~0xFU) | ((n >> 16) & 0xFU);
+        spiWr(kSpiCtl8, ctl8);
+        spiWr(kSpiCtl9, n & 0xFFFFU);
+        for (uint32_t i = 0; i < n; ++i) txd[i] = tx ? tx[done + i] : 0U;
+        __asm__ volatile("dsb sy" ::: "memory");
 
-    uint32_t sent = 0, recvd = 0;
-    uint32_t guard = 0;
-    while (recvd < len && guard < 100000U) {
-        uint32_t st = spiRd(kSpiSts2);
-        if (sent < len && (st & (1U << 6)) == 0) { // TX not full
-            spiWr(kSpiTxd, tx ? tx[sent] : 0x00U);
-            sent++;
-        }
-        if ((st & kSpiStsRxEmpty) == 0) {
-            uint8_t b = static_cast<uint8_t>(spiRd(kSpiTxd) & 0xFFU);
-            if (rx) {
-                rx[recvd] = b;
+        bool ended = false;
+        for (uint32_t g = 0; g < 200000U; ++g) {
+            if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+                ended = true;
+                break;
             }
-            recvd++;
-        } else {
             IODelay(1);
         }
-        guard++;
+        if (!ended) {
+            printf("W201DS Touch: SPI tx timeout sts2=%08x raw=%08x ctl0=%08x ctl1=%08x\n",
+                   spiRd(kSpiSts2), spiRd(kSpiIntRawSts),
+                   spiRd(kSpiCtl0), spiRd(kSpiCtl1));
+            ok = false;
+            break;
+        }
+        for (uint32_t g = 0; g < 200000U && (spiRd(kSpiSts2) & kSpiStsBusy); ++g) {
+            IODelay(1);
+        }
+        spiWr(kSpiIntClr, kSpiIntTxEnd);
+        if (rx) {
+            for (uint32_t i = 0; i < n; ++i) rx[done + i] = txd[i];
+        }
+        done += n;
     }
 
-    // Wait idle & deassert CS0
-    for (uint32_t w = 0; w < 2000 && (spiRd(kSpiSts2) & kSpiStsBusy) != 0; ++w) {
-        IODelay(1);
-    }
-    spiWr(kSpiCtl0, ctl0 | (0xFU << 8)); // CS high
-    return recvd == len;
+    ctl1 = spiRd(kSpiCtl1);
+    ctl1 &= ~0x3000U;                                // sprd_spi_enter_idle
+    spiWr(kSpiCtl1, ctl1);
+    ctl0 = spiRd(kSpiCtl0);
+    ctl0 |= (0xFU << 8);                             // CS high
+    spiWr(kSpiCtl0, ctl0);
+    return ok && done == len;
 }
 
 // Himax HX83102J SPI bus read: [0xF3, reg, 0x00, data...]
