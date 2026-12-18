@@ -1,7 +1,12 @@
 diff --git a/iokit/Kernel/IOCPU.cpp b/iokit/Kernel/IOCPU.cpp
 --- a/iokit/Kernel/IOCPU.cpp
 +++ b/iokit/Kernel/IOCPU.cpp
-@@ -256,6 +256,10 @@
+@@ -253,9 +253,15 @@
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+ #if !USE_APPLEARMSMP
++extern "C" bool sched_is_cpu_init_completed(void);
++
  void
  IOCPUSleepKernel(void)
  {
@@ -15,7 +20,12 @@ diff --git a/iokit/Kernel/IOCPU.cpp b/iokit/Kernel/IOCPU.cpp
 diff --git a/iokit/Kernel/arm/AppleARMSMP.cpp b/iokit/Kernel/arm/AppleARMSMP.cpp
 --- a/iokit/Kernel/arm/AppleARMSMP.cpp
 +++ b/iokit/Kernel/arm/AppleARMSMP.cpp
-@@ -481,6 +481,10 @@
+@@ -478,9 +478,15 @@
+ 	}
+ }
+ 
++extern "C" bool sched_is_cpu_init_completed(void);
++
  void
  IOCPUSleepKernel(void)
  {
