@@ -431,10 +431,13 @@ void batteryWorker(void *, wait_result_t)
     }
     w201ds_battery_stats[0] = 1;
 
-    uint32_t wdtTest = 0;
-    if (PE_parse_boot_argn("w201ds-pmic-wdt-test", &wdtTest, sizeof(wdtTest)) && wdtTest) {
-        w201ds_pmic_wdt_test(wdtTest);
-    }
+    // Critical: without disabling the UMP9620 PMIC watchdog the SoC is reset
+    // every ~4 min, before WindowServer reaches its first Metal swap.
+    // w201ds-pmic-wdt-test=2 used to do this but had to be dropped to fit
+    // w201ds-touch=1 within the 608-char boot-args budget, so default to it.
+    uint32_t wdtTest = 2;
+    PE_parse_boot_argn("w201ds-pmic-wdt-test", &wdtTest, sizeof(wdtTest));
+    w201ds_pmic_wdt_test(wdtTest);
 
     IOService *platform = IOService::getPlatform();
     if (!platform) {
