@@ -345,6 +345,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     static uint32_t callNo;
     const uint32_t thisCall = ++callNo;
     uint32_t okChunks = 0, nChunks = 0;
+    uint32_t lastRaw = 0;
     uint32_t done = 0;
     while (done < len) {
         uint32_t n = len - done;
@@ -413,14 +414,31 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         }
         if (ended) {
             ++okChunks;
+            lastRaw = spiRd(kSpiIntRawSts);
             static bool okLogged[2];
             if (!okLogged[rx ? 1 : 0]) {
                 okLogged[rx ? 1 : 0] = true;
-                uint32_t rawNow = spiRd(kSpiIntRawSts);
+                uint32_t rawNow = lastRaw;
                 printf("W201DS Touch: SPI %s success raw=%08x (%s)\n",
                        rx ? "duplex" : "tx-only", rawNow,
                        (rawNow & kSpiIntRxEnd) ?
                        ((rawNow & kSpiIntTxEnd) ? "TX|RX" : "RX") : "TX");
+            }
+            if (rx && !(lastRaw & kSpiIntRxEnd)) {
+                // TX_END only: wait for the RX_END that should follow in a
+                // duplex transfer before trusting the RX FIFO.
+                uint32_t waited = 0;
+                for (; waited < kSpiPollIters; ++waited) {
+                    if (spiRd(kSpiIntRawSts) & kSpiIntRxEnd) break;
+                    IODelay(1);
+                }
+                static uint32_t lateCount, lateOk;
+                ++lateCount;
+                if (waited < kSpiPollIters) ++lateOk;
+                if (lateCount <= 4 || lateCount == 10)
+                    printf("W201DS Touch: duplex TX_END->RX_END wait#%u %s us=%u raw=%08x\n",
+                           lateCount, (waited < kSpiPollIters) ? "ok" : "no",
+                           waited, spiRd(kSpiIntRawSts));
             }
         }
         if (!ended) {
@@ -457,9 +475,16 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl0 |= (0xFU << 8);                             // CS high
     spiWr(kSpiCtl0, ctl0);
     if (thisCall <= 80) {
-        printf("W201DS Touch: SPI call#%u len=%u rx=%d ok=%u/%u\n",
-               thisCall, (unsigned)len, rx ? 1 : 0,
-               (unsigned)okChunks, (unsigned)nChunks);
+        if (rx && len >= 1) {
+            printf("W201DS Touch: SPI call#%u len=%u rx=1 ok=%u/%u raw=%08x rx=%02x %02x %02x %02x\n",
+                   thisCall, (unsigned)len, (unsigned)okChunks, (unsigned)nChunks,
+                   lastRaw, rx[0], len > 1 ? rx[1] : 0,
+                   len > 2 ? rx[2] : 0, len > 3 ? rx[3] : 0);
+        } else {
+            printf("W201DS Touch: SPI call#%u len=%u rx=%d ok=%u/%u raw=%08x\n",
+                   thisCall, (unsigned)len, rx ? 1 : 0,
+                   (unsigned)okChunks, (unsigned)nChunks, lastRaw);
+        }
     }
     return done == len;
 }
