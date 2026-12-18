@@ -1,0 +1,33 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1467,9 +1467,10 @@
+ extern void clock_get_uptime(uint64_t *result);
++extern void nanoseconds_to_absolutetime(uint64_t nanoseconds, uint64_t *result);
+ static bool
+ w201ds_el0_rewrite_enabled(void)
+ {
+ 	static int cached = -1;
+-	static uint64_t delay_ns = 0;
++	static uint64_t delay_ticks = 0;
+ 	if (cached < 0) {
+ 		int v = 1;
+ 		int delay = 0;
+@@ -1477,14 +1478,15 @@
+ 		cached = (v != 0) ? 1 : 0;
+ 		if (cached == 1 && PE_parse_boot_argn("el0-pac-rewrite-delay", &delay,
+ 		    sizeof(delay)) && delay > 0) {
+-			delay_ns = (uint64_t)(unsigned)delay * 1000000000ULL;
++			uint64_t ns = (uint64_t)(unsigned)delay * 1000000000ULL;
++			nanoseconds_to_absolutetime(ns, &delay_ticks);
+ 			cached = 2;
+ 		}
+ 	}
+ 	if (cached == 2) {
+ 		uint64_t now = 0;
+ 		clock_get_uptime(&now);
+-		if (now < delay_ns) {
++		if (now < delay_ticks) {
+ 			return false;
+ 		}
+ 		cached = 1;
