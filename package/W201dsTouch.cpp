@@ -56,6 +56,8 @@ constexpr uint32_t kSpiIntTxEnd        = (1U << 8);
 constexpr uint32_t kSpiIntRxEnd        = (1U << 9);
 constexpr uint32_t kSpiStsBusy         = (1U << 8);
 constexpr uint32_t kSpiFifoBytes       = 32U;
+constexpr uint32_t kSpiIntEn           = 0x20U;
+constexpr uint32_t kSpiPollIters       = 20000U;   // 20 ms per wait (was 200 ms)
 
 // Native panel resolution from DT (himax,panel-coords = 0..1199 x 0..1919)
 constexpr uint16_t kPanelMaxX          = 1199U;
@@ -281,8 +283,13 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl0 |= (8U << 2);                               // 8 bits per word
     // Match Linux: spi_setup's set_cs(deassert) sets CSN_MASK=0xF, then the
     // transfer's set_cs(assert) clears ONLY CS0_VALID (bit 8) -> 0xE00 field.
+    static bool altCsHigh;
     ctl0 |= (0xFU << 8);                             // CSN_MASK
-    ctl0 &= ~(1U << 8);                              // CS0_VALID=0 -> CS low
+    if (altCsHigh) {
+        ctl0 |= (1U << 8);                           // fallback CS polarity
+    } else {
+        ctl0 &= ~(1U << 8);                          // CS0_VALID=0 -> CS low
+    }
     spiWr(kSpiCtl0, ctl0);
 
     uint32_t ctl7 = spiRd(kSpiCtl7);
@@ -293,11 +300,14 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     spiWr(kSpiFifoRst, 1U);
     spiWr(kSpiFifoRst, 0U);
     spiWr(kSpiClkd, 9U);                             // 192 MHz/(2*10)=9.6 MHz
-    spiWr(kSpiIntClr, kSpiIntTxEnd | kSpiIntRxEnd);
+    // Raw status was 0x8a (bits 1/3/7) even BEFORE any transfer; Linux only
+    // clears bits 8/9.  Clear ALL raw flags and make sure interrupts are off.
+    spiWr(kSpiIntClr, 0xFFFFFFFFU);
+    spiWr(kSpiIntEn, 0U);
 
     uint32_t ctl1 = spiRd(kSpiCtl1);
     ctl1 &= ~0x3000U;
-    ctl1 |= 0x2000U | (rx ? 0x1000U : 0U);           // TX | optional RX mode
+    ctl1 |= 0x3000U;                                 // always TX|RX both modes
     spiWr(kSpiCtl1, ctl1);
     IODelay(10);
     uint32_t ctl2 = spiRd(kSpiCtl2);
@@ -332,7 +342,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         __asm__ volatile("dsb sy" ::: "memory");
 
         bool ended = false;
-        for (uint32_t g = 0; g < 200000U; ++g) {
+        for (uint32_t g = 0; g < kSpiPollIters; ++g) {
             if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
                 ended = true;
                 break;
@@ -344,12 +354,36 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             // maybe needs the request kick even in 4-wire mode: try it.
             spiWr(kSpiCtl12, 0x2U);                  // SPRD_SPI_SW_TX_REQ
             __asm__ volatile("dsb sy" ::: "memory");
-            for (uint32_t g = 0; g < 200000U; ++g) {
+            for (uint32_t g = 0; g < kSpiPollIters; ++g) {
                 if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
                     ended = true;
                     break;
                 }
                 IODelay(1);
+            }
+        }
+        if (!ended) {
+            // Fallback: try the opposite CS level (toggle CTL0 bit8).
+            uint32_t c0 = spiRd(kSpiCtl0);
+            uint32_t flipped = c0 ^ (1U << 8);
+            spiWr(kSpiCtl0, flipped);
+            __asm__ volatile("dsb sy" ::: "memory");
+            for (uint32_t g = 0; g < kSpiPollIters; ++g) {
+                if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+                    ended = true;
+                    break;
+                }
+                IODelay(1);
+            }
+            if (ended) {
+                altCsHigh = (flipped & (1U << 8)) != 0;
+                static bool csLogged;
+                if (!csLogged) {
+                    csLogged = true;
+                    printf("W201DS Touch: CS polarity fallback worked altcs=%d\n", altCsHigh ? 1 : 0);
+                }
+            } else {
+                spiWr(kSpiCtl0, c0);
             }
         }
         if (!ended) {
@@ -363,7 +397,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             // Optimistic path: TX_END never asserts here, but still read TXD
             // and continue; maybe the bytes have shifted anyway.
         }
-        for (uint32_t g = 0; g < 200000U && (spiRd(kSpiSts2) & kSpiStsBusy); ++g) {
+        for (uint32_t g = 0; g < kSpiPollIters && (spiRd(kSpiSts2) & kSpiStsBusy); ++g) {
             IODelay(1);
         }
         spiWr(kSpiIntClr, kSpiIntTxEnd);
@@ -602,7 +636,7 @@ void touchWorker(void *, wait_result_t)
     OSSafeReleaseNULL(clkDesc);
     if (clkMap && clkMap->getVirtualAddress()) {
         volatile uint32_t *apApbSet = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x1000U);
-        *apApbSet = (1U << 6);
+        *apApbSet = (1U << 6) | (1U << 19);  // spi1_eb + spi1_lfin_eb
         __asm__ volatile("dsb sy" ::: "memory");
         IODelay(20);
         clkMap->release();
