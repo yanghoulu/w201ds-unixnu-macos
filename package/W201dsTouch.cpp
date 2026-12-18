@@ -42,6 +42,7 @@ constexpr uint32_t kSpiClkd            = 0x04U;
 constexpr uint32_t kSpiCtl0            = 0x08U;
 constexpr uint32_t kSpiCtl1            = 0x0CU;
 constexpr uint32_t kSpiCtl2            = 0x10U;
+constexpr uint32_t kSpiCtl3            = 0x14U;
 constexpr uint32_t kSpiCtl5            = 0x1CU;
 constexpr uint32_t kSpiIntClr          = 0x24U;
 constexpr uint32_t kSpiIntRawSts       = 0x28U;
@@ -50,9 +51,13 @@ constexpr uint32_t kSpiFifoRst         = 0x48U;
 constexpr uint32_t kSpiCtl7            = 0x4CU;
 constexpr uint32_t kSpiCtl8            = 0x54U;
 constexpr uint32_t kSpiCtl9            = 0x58U;
+constexpr uint32_t kSpiCtl10           = 0x5CU;
+constexpr uint32_t kSpiCtl11           = 0x60U;
 constexpr uint32_t kSpiCtl12           = 0x64U;
+constexpr uint32_t kSpiCtl6            = 0x40U;
 
 constexpr uint32_t kSpiIntTxEnd        = (1U << 8);
+constexpr uint32_t kSpiIntRxEnd        = (1U << 9);
 constexpr uint32_t kSpiStsBusy         = (1U << 8);
 constexpr uint32_t kSpiFifoBytes       = 32U;
 constexpr uint32_t kSpiIntEn           = 0x20U;
@@ -295,7 +300,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl7 &= ~(0x7U << 3);                            // SPI 4-wire mode
     ctl7 &= ~(1U << 15);                             // no dual data line
     spiWr(kSpiCtl7, ctl7);
-    spiWr(kSpiCtl5, 1U);                             // word delay 1*4+10 clocks
+    spiWr(kSpiCtl5, 9U);                             // vendor default itvl_num=9
     spiWr(kSpiFifoRst, 1U);
     spiWr(kSpiFifoRst, 0U);
     spiWr(kSpiClkd, 9U);                             // 192 MHz/(2*10)=9.6 MHz
@@ -306,8 +311,11 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 
     uint32_t ctl1 = spiRd(kSpiCtl1);
     ctl1 &= ~0x3000U;
-    ctl1 |= 0x3000U;                                 // always TX|RX both modes
+    ctl1 |= 0x2000U | (rx ? 0x1000U : 0U);           // vendor: TX only / TX+RX both
+    ctl1 |= 0xC000U;                                  // vendor default DO_STAY=LASTBIT
     spiWr(kSpiCtl1, ctl1);
+    spiWr(kSpiCtl6, 0x208U);                          // vendor default TX FIFO thresholds
+    spiWr(kSpiCtl3, 0x208U);                          // vendor default RX FIFO thresholds
     IODelay(10);
     uint32_t ctl2 = spiRd(kSpiCtl2);
     if (ctl2 & (1U << 6)) {                          // make sure PIO, not DMA
@@ -337,12 +345,21 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         ctl8 = (ctl8 & ~0xFU) | ((n >> 16) & 0xFU);
         spiWr(kSpiCtl8, ctl8);
         spiWr(kSpiCtl9, n & 0xFFFFU);
+        if (rx) {
+            uint32_t ctl10 = spiRd(kSpiCtl10);
+            ctl10 = (ctl10 & ~0xFU) | ((n >> 16) & 0xFU);
+            spiWr(kSpiCtl10, ctl10);
+            spiWr(kSpiCtl11, n & 0xFFFFU);            // vendor: duplex sets RX length
+        }
         for (uint32_t i = 0; i < n; ++i) txd[i] = tx ? tx[done + i] : 0U;
         __asm__ volatile("dsb sy" ::: "memory");
 
+        // Vendor sprd_spi_txrx_bufs: duplex waits for RX_END (bit 9), TX-only
+        // waits for TX_END (bit 8).  Mainline only waits TX_END.
+        uint32_t wantMask = rx ? kSpiIntRxEnd : kSpiIntTxEnd;
         bool ended = false;
         for (uint32_t g = 0; g < kSpiPollIters; ++g) {
-            if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+            if (spiRd(kSpiIntRawSts) & wantMask) {
                 ended = true;
                 break;
             }
@@ -354,7 +371,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             spiWr(kSpiCtl12, 0x2U);                  // SPRD_SPI_SW_TX_REQ
             __asm__ volatile("dsb sy" ::: "memory");
             for (uint32_t g = 0; g < kSpiPollIters; ++g) {
-                if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+                if (spiRd(kSpiIntRawSts) & wantMask) {
                     ended = true;
                     break;
                 }
@@ -368,7 +385,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             spiWr(kSpiCtl0, flipped);
             __asm__ volatile("dsb sy" ::: "memory");
             for (uint32_t g = 0; g < kSpiPollIters; ++g) {
-                if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+                if (spiRd(kSpiIntRawSts) & wantMask) {
                     ended = true;
                     break;
                 }
