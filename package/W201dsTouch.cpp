@@ -437,8 +437,8 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
                 ++lateCount;
                 if (waited < kSpiPollIters) ++lateOk;
                 if (lateCount <= 4 || lateCount == 10)
-                    printf("W201DS Touch: duplex TX_END->RX_END wait#%u %s us=%u raw=%08x\n",
-                           lateCount, (waited < kSpiPollIters) ? "ok" : "no",
+                    printf("W201DS Touch: duplex TX_END->RX_END wait#%u okN=%u %s us=%u raw=%08x\n",
+                           lateCount, lateOk, (waited < kSpiPollIters) ? "ok" : "no",
                            waited, spiRd(kSpiIntRawSts));
             }
         }
