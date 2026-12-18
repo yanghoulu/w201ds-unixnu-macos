@@ -440,6 +440,71 @@ uint32_t himaxReadAhb32(uint32_t addr)
            (static_cast<uint32_t>(out[2]) << 16) | (static_cast<uint32_t>(out[3]) << 24);
 }
 
+// W202DS Linux himax_ic_HX83102j.c: hx83102j_burst_enable().
+// The register read path always does this before an AHB transfer.
+bool himaxBurstEnable(uint8_t autoAdd)
+{
+    uint8_t v = 0x31U;                      // PARA_AHB_CONTINOUS
+    if (!himaxBusWrite(0x13U, &v, 1U)) {    // ADDR_AHB_CONTINOUS
+        return false;
+    }
+    v = static_cast<uint8_t>(0x10U | (autoAdd ? 1U : 0U)); // PARA_AHB_INC4
+    return himaxBusWrite(0x0DU, &v, 1U);    // ADDR_AHB_INC4
+}
+
+// hx83102j_register_write: one himax_bus_write(ADDR_AHB_ADDRESS_BYTE_0,
+// addr, val, len+4) -> [F2 00 addr_le4 data...].
+bool himaxWriteAhb32(uint32_t addr, uint32_t value, uint32_t len4)
+{
+    uint8_t b[8] = {0};
+    b[0] = static_cast<uint8_t>(addr & 0xFFU);
+    b[1] = static_cast<uint8_t>((addr >> 8) & 0xFFU);
+    b[2] = static_cast<uint8_t>((addr >> 16) & 0xFFU);
+    b[3] = static_cast<uint8_t>((addr >> 24) & 0xFFU);
+    uint32_t n = len4 > 4U ? 4U : len4;
+    for (uint32_t i = 0; i < n; ++i) {
+        b[4U + i] = static_cast<uint8_t>((value >> (8U * i)) & 0xFFU);
+    }
+    return himaxBusWrite(0x00U, b, 4U + n);
+}
+
+// Condensed version of W202DS Linux hx83102j_chip_detect():
+// bus probe (AHB continuous), burst mode setup, ICID read, then FW stop +
+// sense_off(password 0x27/0x95) + TCON reset and ICID read again.
+uint32_t himaxProbePreamble(void)
+{
+    uint8_t cont = 0;
+    bool ok = himaxBusRead(0x13U, &cont, 1U);
+    printf("W201DS Touch: preamble AHB_CONTINOUS ok=%d val=%02x\n", ok ? 1 : 0, cont);
+    himaxBurstEnable(0);
+    uint32_t id = himaxReadAhb32(0x900000D0U);
+    printf("W201DS Touch: preamble ICID before sense_off=%08x\n", id);
+    if (id != 0 && id != 0xFFFFFFFFU) {
+        return id;
+    }
+
+    himaxBurstEnable(0);
+    himaxWriteAhb32(0x9000005CU, 0x000000A5U, 4U); // DATA_FW_STOP -> ADDR_CTRL_FW
+    uint32_t st = himaxReadAhb32(0x900000A8U);       // ADDR_CS_CENTRAL_STATE
+    printf("W201DS Touch: preamble state after FW stop=%08x\n", st);
+    for (int i = 0; i < 5; ++i) {
+        uint8_t so[2] = {0x27U, 0x95U};             // PARA_SENSE_OFF_0/1
+        himaxBusWrite(0x31U, so, 2U);                // ADDR_SENSE_ON_OFF_0
+        st = himaxReadAhb32(0x900000A8U);
+        printf("W201DS Touch: preamble sense_off try=%d state=%08x\n", i, st);
+        if ((st & 0xFFU) == 0x0CU) {
+            himaxBurstEnable(0);
+            himaxWriteAhb32(0x80020004U, 0U, 4U);   // HX83102J_ADDR_TCON_ON_RST
+            IODelay(10000);
+            break;
+        }
+        IODelay(10000);
+    }
+    id = himaxReadAhb32(0x900000D0U);
+    printf("W201DS Touch: preamble ICID after sense_off=%08x\n", id);
+    return id;
+}
+
 void touchWorker(void *, wait_result_t)
 {
     IOSleep(3500);
@@ -580,10 +645,32 @@ void touchWorker(void *, wait_result_t)
     }
     gSpiVa = reinterpret_cast<volatile uint8_t *>(gSpiMap->getVirtualAddress());
 
+    // Read-only check of the shared touch/panel reset pin: /soc/aon/gpio@170000
+    // (aon ranges 0x64000000+0x170000=0x64170000), pin 14 = bank0 bit14.
+    IOMemoryDescriptor *gpioDesc = IOMemoryDescriptor::withPhysicalAddress(
+        0x64170000ULL, 0x10000ULL, kIODirectionIn);
+    IOMemoryMap *gpioMap = gpioDesc ? gpioDesc->map(kIOMapInhibitCache) : nullptr;
+    OSSafeReleaseNULL(gpioDesc);
+    if (gpioMap && gpioMap->getVirtualAddress()) {
+        volatile uint32_t *g0 = reinterpret_cast<volatile uint32_t *>(gpioMap->getVirtualAddress());
+        printf("W201DS Touch: GPIO14 DATA=%08x DIR=%08x DMSK=%08x INEN=%08x\n",
+               g0[0], g0[2], g0[1], g0[0x28U / 4U]);
+        gpioMap->release();
+    } else {
+        OSSafeReleaseNULL(gpioMap);
+        printf("W201DS Touch: GPIO map failed\n");
+    }
+
+    himaxBurstEnable(0);
     uint32_t icId = himaxReadAhb32(0x900000D0U);
     w201ds_touch_stats[1] = icId;
     printf("W201DS Touch: SPI @ 0x%llx HX83102J probe id=0x%08x\n",
            (unsigned long long)kSpiPhysBase, icId);
+    if (icId == 0 || icId == 0xFFFFFFFFU) {
+        icId = himaxProbePreamble();
+        w201ds_touch_stats[1] = icId;
+        printf("W201DS Touch: probe id after preamble=0x%08x\n", icId);
+    }
     if (icId == 0 || icId == 0xFFFFFFFFU) {
         // Controller likely needs AP-APB SPI clock enable or HX83102J zero-flash firmware upload
         w201ds_touch_stats[0] = 3;
