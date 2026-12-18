@@ -41,6 +41,7 @@ constexpr uint32_t kSpiTxd             = 0x00U;
 constexpr uint32_t kSpiClkd            = 0x04U;
 constexpr uint32_t kSpiCtl0            = 0x08U;
 constexpr uint32_t kSpiCtl1            = 0x0CU;
+constexpr uint32_t kSpiCtl2            = 0x10U;
 constexpr uint32_t kSpiCtl5            = 0x1CU;
 constexpr uint32_t kSpiIntClr          = 0x24U;
 constexpr uint32_t kSpiIntRawSts       = 0x28U;
@@ -289,12 +290,16 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl1 &= ~0x3000U;
     ctl1 |= 0x2000U | (rx ? 0x1000U : 0U);           // TX | optional RX mode
     spiWr(kSpiCtl1, ctl1);
+    uint32_t ctl2 = spiRd(kSpiCtl2);
+    if (ctl2 & (1U << 6)) {                          // make sure PIO, not DMA
+        spiWr(kSpiCtl2, ctl2 & ~(1U << 6));
+    }
 
     static bool logged;
     if (!logged) {
         logged = true;
-        printf("W201DS Touch: SPI init ctl0=%08x ctl1=%08x ctl7=%08x ctl5=%u clkd=%u\n",
-               spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl7),
+        printf("W201DS Touch: SPI init ctl0=%08x ctl1=%08x ctl2=%08x ctl7=%08x ctl5=%u clkd=%u\n",
+               spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl2), spiRd(kSpiCtl7),
                (unsigned)spiRd(kSpiCtl5), (unsigned)spiRd(kSpiClkd));
     }
 
@@ -503,6 +508,30 @@ void touchWorker(void *, wait_result_t)
         clkMap->release();
     } else {
         OSSafeReleaseNULL(clkMap);
+    }
+
+    // 2b. "spi" functional clock = UMS9620 aonapb composite spi1:
+    //     divider @ 0x64920000+0x2c4 bits[2:0], mux @ +0x2c8 bits[1:0].
+    //     Linux sprd_spi_clk_init does clk_set_parent(spi, source) with
+    //     source=TGPLL_192M -> mux index 3.  We had never set this.
+    IOMemoryDescriptor *aonDesc = IOMemoryDescriptor::withPhysicalAddress(
+        0x64920000ULL, 0x3000ULL, kIODirectionInOut);
+    IOMemoryMap *aonMap = aonDesc ? aonDesc->map(kIOMapInhibitCache) : nullptr;
+    OSSafeReleaseNULL(aonDesc);
+    if (aonMap && aonMap->getVirtualAddress()) {
+        volatile uint32_t *aon = reinterpret_cast<volatile uint32_t *>(aonMap->getVirtualAddress());
+        uint32_t oldDiv = aon[0x2C4U / 4U], oldMux = aon[0x2C8U / 4U];
+        printf("W201DS Touch: SPI1 aon clk before div=%08x mux=%08x\n", oldDiv, oldMux);
+        aon[0x2C4U / 4U] = oldDiv & ~0x7U;         // divider value 0 -> /1
+        aon[0x2C8U / 4U] = (oldMux & ~0x3U) | 3U;  // parent TGPLL_192M
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(50);
+        printf("W201DS Touch: SPI1 aon clk after div=%08x mux=%08x\n",
+               aon[0x2C4U / 4U], aon[0x2C8U / 4U]);
+        aonMap->release();
+    } else {
+        OSSafeReleaseNULL(aonMap);
+        printf("W201DS Touch: SPI1 aon clk map failed\n");
     }
 
     IOMemoryDescriptor *sDesc = IOMemoryDescriptor::withPhysicalAddress(
