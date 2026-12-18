@@ -336,6 +336,11 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         rawLogged = true;
         printf("W201DS Touch: SPI raw before tx=%08x sts2=%08x\n",
                spiRd(kSpiIntRawSts), spiRd(kSpiSts2));
+        printf("W201DS Touch: SPI regs init");
+        for (uint32_t off = 4; off <= 0x7CU; off += 4) {
+            printf(" %02x:%08x", off, spiRd(off));
+        }
+        printf("\n");
     }
     uint32_t done = 0;
     while (done < len) {
@@ -402,13 +407,32 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
                 spiWr(kSpiCtl0, c0);
             }
         }
+        if (ended) {
+            static bool rxOkLogged;
+            static bool txOkLogged;
+            if (wantMask == kSpiIntRxEnd && !rxOkLogged) {
+                rxOkLogged = true;
+                printf("W201DS Touch: SPI RX_END success raw=%08x ctl1=%08x\n",
+                       spiRd(kSpiIntRawSts), spiRd(kSpiCtl1));
+            } else if (wantMask == kSpiIntTxEnd && !txOkLogged) {
+                txOkLogged = true;
+                printf("W201DS Touch: SPI TX_END success raw=%08x ctl1=%08x\n",
+                       spiRd(kSpiIntRawSts), spiRd(kSpiCtl1));
+            }
+        }
         if (!ended) {
-            static bool timeoutLogged;
-            if (!timeoutLogged) {
-                timeoutLogged = true;
-                printf("W201DS Touch: SPI tx timeout after kick sts2=%08x raw=%08x ctl0=%08x ctl1=%08x ctl12=%08x\n",
+            static bool timeoutLogged[2];
+            if (!timeoutLogged[rx ? 1 : 0]) {
+                timeoutLogged[rx ? 1 : 0] = true;
+                printf("W201DS Touch: SPI %s timeout after kick want=%08x sts2=%08x raw=%08x ctl0=%08x ctl1=%08x ctl12=%08x\n",
+                       rx ? "duplex" : "tx-only", wantMask,
                        spiRd(kSpiSts2), spiRd(kSpiIntRawSts),
                        spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl12));
+                printf("W201DS Touch: SPI regs timeout");
+                for (uint32_t off = 4; off <= 0x7CU; off += 4) {
+                    printf(" %02x:%08x", off, spiRd(off));
+                }
+                printf("\n");
             }
             // Optimistic path: TX_END never asserts here, but still read TXD
             // and continue; maybe the bytes have shifted anyway.
@@ -416,7 +440,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         for (uint32_t g = 0; g < kSpiPollIters && (spiRd(kSpiSts2) & kSpiStsBusy); ++g) {
             IODelay(1);
         }
-        spiWr(kSpiIntClr, kSpiIntTxEnd);
+        spiWr(kSpiIntClr, kSpiIntTxEnd | kSpiIntRxEnd);
         if (rx) {
             for (uint32_t i = 0; i < n; ++i) rx[done + i] = txd[i];
         }
