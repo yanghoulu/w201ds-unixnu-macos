@@ -341,7 +341,9 @@ static void releaseLocked(IOMemoryDescriptor *md, uint32_t number) {
             --active; ++restored;
         }
     }
-    note("E5WC RELEASE pages=%u released=%u mismatch=%u live=%llu preserve=1", number, restored, mismatch, (unsigned long long)active);
+    if (gTracePerf) {
+        note("E5WC RELEASE pages=%u released=%u mismatch=%u live=%llu preserve=1", number, restored, mismatch, (unsigned long long)active);
+    }
 }
 static bool acquire(IOMemoryDescriptor *md, uint64_t length, uint32_t *number) {
     *number = 0;
@@ -384,7 +386,9 @@ static bool acquire(IOMemoryDescriptor *md, uint64_t length, uint32_t *number) {
     }
     if (!ok && *number) { releaseLocked(md, *number); *number = 0; }
     if (ok) {
-        note("E5WC ACQUIRE PASS pages=%u live=%llu rt=%u preserve=1", *number, (unsigned long long)active, realtimePages);
+        if (gTracePerf) {
+            note("E5WC ACQUIRE PASS pages=%u live=%llu rt=%u preserve=1", *number, (unsigned long long)active, realtimePages);
+        }
     } else {
         static uint64_t failures;
         const uint64_t n = ++failures;

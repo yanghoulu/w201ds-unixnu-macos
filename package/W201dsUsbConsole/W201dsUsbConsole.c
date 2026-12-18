@@ -212,16 +212,19 @@ w201ds_usb_console_worker(void *argument, wait_result_t result)
 
 		if (w201ds_usb_ticks() - lastHeartbeat >= gUsbFrequency * 5) {
 			lastHeartbeat = w201ds_usb_ticks();
-			printf("W201DS USB console: cfg=%u dtr=%u tx=%u sent=%llu drop=%llu pending=%llu resets=%u setups=%u nodtr=%u\n",
-			    (unsigned)gCdc.Configuration,
-			    (unsigned)(gCdc.ControlLines & 1),
-			    (unsigned)gCdc.TxPending,
-			    (unsigned long long)gBytesSent,
-			    (unsigned long long)w201ds_usb_console_ring_dropped(&gLog),
-			    (unsigned long long)w201ds_usb_console_ring_pending(&gLog),
-			    (unsigned)gCdc.Resets,
-			    (unsigned)gCdc.Setups,
-			    (unsigned)(gNoDtr ? 1 : 0));
+			uint32_t heartbeat = 0;
+			if (PE_parse_boot_argn("w201ds-usb-heartbeat", &heartbeat, sizeof(heartbeat)) && heartbeat) {
+				printf("W201DS USB console: cfg=%u dtr=%u tx=%u sent=%llu drop=%llu pending=%llu resets=%u setups=%u nodtr=%u\n",
+				    (unsigned)gCdc.Configuration,
+				    (unsigned)(gCdc.ControlLines & 1),
+				    (unsigned)gCdc.TxPending,
+				    (unsigned long long)gBytesSent,
+				    (unsigned long long)w201ds_usb_console_ring_dropped(&gLog),
+				    (unsigned long long)w201ds_usb_console_ring_pending(&gLog),
+				    (unsigned)gCdc.Resets,
+				    (unsigned)gCdc.Setups,
+				    (unsigned)(gNoDtr ? 1 : 0));
+			}
 		}
 
 		assert_wait_timeout((event_t)&gCdc, THREAD_UNINT, 1, 1000000);
