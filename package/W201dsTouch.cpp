@@ -477,10 +477,19 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     spiWr(kSpiCtl0, ctl0);
     if (thisCall <= 80) {
         if (rx && len >= 1) {
-            printf("W201DS Touch: SPI call#%u len=%u rx=1 ok=%u/%u raw=%08x rx=%02x %02x %02x %02x\n",
-                   thisCall, (unsigned)len, (unsigned)okChunks, (unsigned)nChunks,
-                   lastRaw, rx[0], len > 1 ? rx[1] : 0,
-                   len > 2 ? rx[2] : 0, len > 3 ? rx[3] : 0);
+            printf("W201DS Touch: SPI call#%u len=%u rx=1 ok=%u/%u raw=%08x rx=",
+                   thisCall, (unsigned)len, (unsigned)okChunks, (unsigned)nChunks, lastRaw);
+            for (uint32_t i = 0; i < len && i < 16; ++i) printf("%02x ", rx[i]);
+            printf("| tx=");
+            for (uint32_t i = 0; i < len && i < 16; ++i) printf("%02x ", tx ? tx[i] : 0);
+            if (len >= 7) {
+                uint32_t v2 = (uint32_t)rx[2] | ((uint32_t)rx[3] << 8) |
+                              ((uint32_t)rx[4] << 16) | ((uint32_t)rx[5] << 24);
+                uint32_t v3 = (uint32_t)rx[3] | ((uint32_t)rx[4] << 8) |
+                              ((uint32_t)rx[5] << 16) | ((uint32_t)rx[6] << 24);
+                printf("| cand32@2=%08x @3=%08x", v2, v3);
+            }
+            printf("\n");
         } else {
             printf("W201DS Touch: SPI call#%u len=%u rx=%d ok=%u/%u raw=%08x\n",
                    thisCall, (unsigned)len, rx ? 1 : 0,
