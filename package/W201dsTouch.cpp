@@ -274,7 +274,8 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     }
     volatile uint8_t *txd = gSpiVa + kSpiTxd;
 
-    // sprd_spi_init_hw: CPOL=0 CPHA=0 -> NG_TX, eight-bit channel length.
+    // himax sets spi->mode = SPI_MODE_3 (CPOL=1 CPHA=1).  sprd_spi_init_hw
+    // maps SPI_CPHA -> NG_RX (bit0), SPI_CPOL -> SCK_REV (bit13).
     uint32_t ctl0 = spiRd(kSpiCtl0);
     static bool beforeLogged;
     if (!beforeLogged) {
@@ -282,7 +283,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         printf("W201DS Touch: SPI ctl0 before=%08x\n", ctl0);
     }
     ctl0 &= ~((1U << 13) | (1U << 1) | (1U << 0));  // SCK_REV/NG_TX/NG_RX
-    ctl0 |= (1U << 1);                               // CPHA=0 -> NG_TX
+    ctl0 |= (1U << 13) | (1U << 0);                 // CPOL=1, CPHA=1 (MODE_3)
     ctl0 &= ~(0x1FU << 2);                           // CHNL_LEN
     ctl0 |= (8U << 2);                               // 8 bits per word
     // Match Linux: spi_setup's set_cs(deassert) sets CSN_MASK=0xF, then the
