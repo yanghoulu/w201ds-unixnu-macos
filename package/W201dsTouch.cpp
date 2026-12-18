@@ -678,15 +678,29 @@ void touchWorker(void *, wait_result_t)
     }
     gSpiVa = reinterpret_cast<volatile uint8_t *>(gSpiMap->getVirtualAddress());
 
-    // Read-only check of the shared touch/panel reset pin: /soc/aon/gpio@170000
+    // Touch reset pin: /soc/aon/gpio@170000 (phandle 0x0c in DT)
     // (aon ranges 0x64000000+0x170000=0x64170000), pin 14 = bank0 bit14.
     IOMemoryDescriptor *gpioDesc = IOMemoryDescriptor::withPhysicalAddress(
-        0x64170000ULL, 0x10000ULL, kIODirectionIn);
+        0x64170000ULL, 0x10000ULL, kIODirectionInOut);
     IOMemoryMap *gpioMap = gpioDesc ? gpioDesc->map(kIOMapInhibitCache) : nullptr;
     OSSafeReleaseNULL(gpioDesc);
     if (gpioMap && gpioMap->getVirtualAddress()) {
         volatile uint32_t *g0 = reinterpret_cast<volatile uint32_t *>(gpioMap->getVirtualAddress());
         printf("W201DS Touch: GPIO14 DATA=%08x DIR=%08x DMSK=%08x INEN=%08x\n",
+               g0[0], g0[2], g0[1], g0[0x28U / 4U]);
+        // Linux himax_gpio_power_config(): gpio_request -> DMSK=1;
+        // gpio_direction_output(reset,0); usleep 2ms; gpio_direction_output(reset,1)
+        // (drivers/gpio/gpio-sprd.c: DIR=1, INEN=0, DATA=value).
+        g0[1] |= (1U << 14);             // DMSK
+        g0[2] |= (1U << 14);             // DIR = output
+        g0[0x28U / 4U] &= ~(1U << 14);   // INEN = 0
+        g0[0] &= ~(1U << 14);            // DATA = 0 -> assert reset
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(2000);
+        g0[0] |= (1U << 14);             // DATA = 1 -> release reset
+        __asm__ volatile("dsb sy" ::: "memory");
+        IODelay(20000);                  // let the HX83102J firmware come up
+        printf("W201DS Touch: GPIO14 reset done DATA=%08x DIR=%08x DMSK=%08x INEN=%08x\n",
                g0[0], g0[2], g0[1], g0[0x28U / 4U]);
         gpioMap->release();
     } else {
