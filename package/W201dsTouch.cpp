@@ -342,10 +342,14 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
         }
         printf("\n");
     }
+    static uint32_t callNo;
+    const uint32_t thisCall = ++callNo;
+    uint32_t okChunks = 0, nChunks = 0;
     uint32_t done = 0;
     while (done < len) {
         uint32_t n = len - done;
         if (n > kSpiFifoBytes) n = kSpiFifoBytes;
+        ++nChunks;
         uint32_t ctl8 = spiRd(kSpiCtl8);
         ctl8 = (ctl8 & ~0xFU) | ((n >> 16) & 0xFU);
         spiWr(kSpiCtl8, ctl8);
@@ -361,7 +365,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 
         // Vendor sprd_spi_txrx_bufs: duplex waits for RX_END (bit 9), TX-only
         // waits for TX_END (bit 8).  Mainline only waits TX_END.
-        uint32_t wantMask = rx ? kSpiIntRxEnd : kSpiIntTxEnd;
+        uint32_t wantMask = rx ? (kSpiIntTxEnd | kSpiIntRxEnd) : kSpiIntTxEnd;
         bool ended = false;
         for (uint32_t g = 0; g < kSpiPollIters; ++g) {
             if (spiRd(kSpiIntRawSts) & wantMask) {
@@ -408,16 +412,15 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             }
         }
         if (ended) {
-            static bool rxOkLogged;
-            static bool txOkLogged;
-            if (wantMask == kSpiIntRxEnd && !rxOkLogged) {
-                rxOkLogged = true;
-                printf("W201DS Touch: SPI RX_END success raw=%08x ctl1=%08x\n",
-                       spiRd(kSpiIntRawSts), spiRd(kSpiCtl1));
-            } else if (wantMask == kSpiIntTxEnd && !txOkLogged) {
-                txOkLogged = true;
-                printf("W201DS Touch: SPI TX_END success raw=%08x ctl1=%08x\n",
-                       spiRd(kSpiIntRawSts), spiRd(kSpiCtl1));
+            ++okChunks;
+            static bool okLogged[2];
+            if (!okLogged[rx ? 1 : 0]) {
+                okLogged[rx ? 1 : 0] = true;
+                uint32_t rawNow = spiRd(kSpiIntRawSts);
+                printf("W201DS Touch: SPI %s success raw=%08x (%s)\n",
+                       rx ? "duplex" : "tx-only", rawNow,
+                       (rawNow & kSpiIntRxEnd) ?
+                       ((rawNow & kSpiIntTxEnd) ? "TX|RX" : "RX") : "TX");
             }
         }
         if (!ended) {
@@ -453,6 +456,11 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl0 = spiRd(kSpiCtl0);
     ctl0 |= (0xFU << 8);                             // CS high
     spiWr(kSpiCtl0, ctl0);
+    if (thisCall <= 80) {
+        printf("W201DS Touch: SPI call#%u len=%u rx=%d ok=%u/%u\n",
+               thisCall, (unsigned)len, rx ? 1 : 0,
+               (unsigned)okChunks, (unsigned)nChunks);
+    }
     return done == len;
 }
 
