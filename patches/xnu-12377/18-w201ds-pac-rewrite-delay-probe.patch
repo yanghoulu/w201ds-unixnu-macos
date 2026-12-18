@@ -1,0 +1,15 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1484,6 +1484,11 @@
+ 		}
+ 	}
+ 	if (cached == 2) {
++		static uint32_t probe;
++		if (++probe < 1024U) {
++			return false;
++		}
++		probe = 0;
+ 		uint64_t now = 0;
+ 		clock_get_uptime(&now);
+ 		if (now < delay_ticks) {
