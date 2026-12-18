@@ -13,3 +13,4 @@
 13-w201ds-usb-console-tap.patch
 14-w201ds-sleep-guard.patch
 15-w201ds-pac-counters.patch
+16-w201ds-pac-rewrite-delay.patch
