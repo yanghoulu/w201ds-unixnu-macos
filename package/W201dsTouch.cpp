@@ -444,14 +444,17 @@ void touchWorker(void *, wait_result_t)
     w201ds_touch_stats[0] = 2;
     printf("W201DS Touch: IOHIDDevice registered (%p)\n", (void *)obj);
 
-    // 2. Enable AP-APB SPI2 clock gate (0x20100000 + 0x1000 atomic SET bit 4) then map SPI @ 0x20270000
+    // 2. Enable AP-APB SPI1 clock gate (0x20100000 + 0x1000 atomic SET bit 6;
+    //    DTB clocks = <&apapb-gate CLK_SPI1_EB> where CLK_SPI1_EB = 4; the
+    //    ums9620 gate bits are spi0=BIT(5), spi1=BIT(6), spi2=BIT(7)) then map
+    //    the DTB-translated SPI @ 0x20270000.  BIT(4) is not an SPI gate.
     IOMemoryDescriptor *clkDesc = IOMemoryDescriptor::withPhysicalAddress(
         0x20100000ULL, 0x3000ULL, kIODirectionInOut);
     IOMemoryMap *clkMap = clkDesc ? clkDesc->map(kIOMapInhibitCache) : nullptr;
     OSSafeReleaseNULL(clkDesc);
     if (clkMap && clkMap->getVirtualAddress()) {
         volatile uint32_t *apApbSet = reinterpret_cast<volatile uint32_t *>(clkMap->getVirtualAddress() + 0x1000U);
-        *apApbSet = (1U << 4);
+        *apApbSet = (1U << 6);
         __asm__ volatile("dsb sy" ::: "memory");
         IODelay(20);
         clkMap->release();
