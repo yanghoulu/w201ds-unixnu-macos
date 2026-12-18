@@ -419,7 +419,9 @@ uint32_t himaxReadAhb32(uint32_t addr)
     if (!himaxBusWrite(0x00U, abuf, 4)) {
         return 0;
     }
-    cmd = 0x01U;
+    // W202DS Linux himax_ic_core.h: PARA_AHB_ACCESS_DIRECTION_READ = 0x00.
+    // (0x01 was the write direction; with it the IC ID read was always 0.)
+    cmd = 0x00U;
     if (!himaxBusWrite(0x0CU, &cmd, 1)) {
         return 0;
     }
