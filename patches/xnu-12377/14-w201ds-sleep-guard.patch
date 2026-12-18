@@ -1,0 +1,28 @@
+diff --git a/iokit/Kernel/IOCPU.cpp b/iokit/Kernel/IOCPU.cpp
+--- a/iokit/Kernel/IOCPU.cpp
++++ b/iokit/Kernel/IOCPU.cpp
+@@ -256,6 +256,10 @@
+ void
+ IOCPUSleepKernel(void)
+ {
++	if (!sched_is_cpu_init_completed()) {
++		printf("W201DS: IOCPUSleepKernel skipped (pcs_init_completed is false)\n");
++		return;
++	}
+ #if defined(__x86_64__)
+ 	extern IOCPU *currentShutdownTarget;
+ #endif
+diff --git a/iokit/Kernel/arm/AppleARMSMP.cpp b/iokit/Kernel/arm/AppleARMSMP.cpp
+--- a/iokit/Kernel/arm/AppleARMSMP.cpp
++++ b/iokit/Kernel/arm/AppleARMSMP.cpp
+@@ -481,6 +481,10 @@
+ void
+ IOCPUSleepKernel(void)
+ {
++	if (!sched_is_cpu_init_completed()) {
++		printf("W201DS: IOCPUSleepKernel skipped (pcs_init_completed is false)\n");
++		return;
++	}
+ 	IOPMrootDomain  *rootDomain = IOService::getPMRootDomain();
+ 	unsigned int i;
+ 
