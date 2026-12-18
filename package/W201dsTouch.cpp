@@ -53,7 +53,6 @@ constexpr uint32_t kSpiCtl9            = 0x58U;
 constexpr uint32_t kSpiCtl12           = 0x64U;
 
 constexpr uint32_t kSpiIntTxEnd        = (1U << 8);
-constexpr uint32_t kSpiIntRxEnd        = (1U << 9);
 constexpr uint32_t kSpiStsBusy         = (1U << 8);
 constexpr uint32_t kSpiFifoBytes       = 32U;
 constexpr uint32_t kSpiIntEn           = 0x20U;
