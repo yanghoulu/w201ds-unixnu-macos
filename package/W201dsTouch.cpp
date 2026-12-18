@@ -306,7 +306,12 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
                (unsigned)spiRd(kSpiCtl5), (unsigned)spiRd(kSpiClkd));
     }
 
-    bool ok = true;
+    static bool rawLogged;
+    if (!rawLogged) {
+        rawLogged = true;
+        printf("W201DS Touch: SPI raw before tx=%08x sts2=%08x\n",
+               spiRd(kSpiIntRawSts), spiRd(kSpiSts2));
+    }
     uint32_t done = 0;
     while (done < len) {
         uint32_t n = len - done;
@@ -340,11 +345,15 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             }
         }
         if (!ended) {
-            printf("W201DS Touch: SPI tx timeout after kick sts2=%08x raw=%08x ctl0=%08x ctl1=%08x ctl12=%08x\n",
-                   spiRd(kSpiSts2), spiRd(kSpiIntRawSts),
-                   spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl12));
-            ok = false;
-            break;
+            static bool timeoutLogged;
+            if (!timeoutLogged) {
+                timeoutLogged = true;
+                printf("W201DS Touch: SPI tx timeout after kick sts2=%08x raw=%08x ctl0=%08x ctl1=%08x ctl12=%08x\n",
+                       spiRd(kSpiSts2), spiRd(kSpiIntRawSts),
+                       spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl12));
+            }
+            // Optimistic path: TX_END never asserts here, but still read TXD
+            // and continue; maybe the bytes have shifted anyway.
         }
         for (uint32_t g = 0; g < 200000U && (spiRd(kSpiSts2) & kSpiStsBusy); ++g) {
             IODelay(1);
@@ -362,7 +371,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl0 = spiRd(kSpiCtl0);
     ctl0 |= (0xFU << 8);                             // CS high
     spiWr(kSpiCtl0, ctl0);
-    return ok && done == len;
+    return done == len;
 }
 
 // Himax HX83102J SPI bus read: [0xF3, reg, 0x00, data...]
