@@ -50,6 +50,7 @@ constexpr uint32_t kSpiFifoRst         = 0x48U;
 constexpr uint32_t kSpiCtl7            = 0x4CU;
 constexpr uint32_t kSpiCtl8            = 0x54U;
 constexpr uint32_t kSpiCtl9            = 0x58U;
+constexpr uint32_t kSpiCtl12           = 0x64U;
 
 constexpr uint32_t kSpiIntTxEnd        = (1U << 8);
 constexpr uint32_t kSpiIntRxEnd        = (1U << 9);
@@ -290,6 +291,7 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     ctl1 &= ~0x3000U;
     ctl1 |= 0x2000U | (rx ? 0x1000U : 0U);           // TX | optional RX mode
     spiWr(kSpiCtl1, ctl1);
+    IODelay(10);
     uint32_t ctl2 = spiRd(kSpiCtl2);
     if (ctl2 & (1U << 6)) {                          // make sure PIO, not DMA
         spiWr(kSpiCtl2, ctl2 & ~(1U << 6));
@@ -298,8 +300,9 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
     static bool logged;
     if (!logged) {
         logged = true;
-        printf("W201DS Touch: SPI init ctl0=%08x ctl1=%08x ctl2=%08x ctl7=%08x ctl5=%u clkd=%u\n",
+        printf("W201DS Touch: SPI init ctl0=%08x ctl1=%08x ctl2=%08x ctl7=%08x ctl12=%08x ctl5=%u clkd=%u\n",
                spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl2), spiRd(kSpiCtl7),
+               spiRd(kSpiCtl12),
                (unsigned)spiRd(kSpiCtl5), (unsigned)spiRd(kSpiClkd));
     }
 
@@ -324,9 +327,22 @@ bool sprdSpiXfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
             IODelay(1);
         }
         if (!ended) {
-            printf("W201DS Touch: SPI tx timeout sts2=%08x raw=%08x ctl0=%08x ctl1=%08x\n",
+            // Linux only does this for 3-wire/dual line transfers.  UMS9620
+            // maybe needs the request kick even in 4-wire mode: try it.
+            spiWr(kSpiCtl12, 0x2U);                  // SPRD_SPI_SW_TX_REQ
+            __asm__ volatile("dsb sy" ::: "memory");
+            for (uint32_t g = 0; g < 200000U; ++g) {
+                if (spiRd(kSpiIntRawSts) & kSpiIntTxEnd) {
+                    ended = true;
+                    break;
+                }
+                IODelay(1);
+            }
+        }
+        if (!ended) {
+            printf("W201DS Touch: SPI tx timeout after kick sts2=%08x raw=%08x ctl0=%08x ctl1=%08x ctl12=%08x\n",
                    spiRd(kSpiSts2), spiRd(kSpiIntRawSts),
-                   spiRd(kSpiCtl0), spiRd(kSpiCtl1));
+                   spiRd(kSpiCtl0), spiRd(kSpiCtl1), spiRd(kSpiCtl12));
             ok = false;
             break;
         }
