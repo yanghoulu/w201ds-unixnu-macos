@@ -22,3 +22,4 @@
 22-w201ds-disable-decmpfs-verify.patch
 23-w201ds-revalidate-text-page-allow.patch
 24-w201ds-emul-log-gate.patch
+25-w201ds-fake-fips-exit-status.patch
