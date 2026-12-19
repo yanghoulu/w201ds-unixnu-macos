@@ -16,3 +16,4 @@
 16-w201ds-pac-rewrite-delay.patch
 17-w201ds-pac-rewrite-delay-ticks.patch
 18-w201ds-pac-rewrite-delay-probe.patch
+19-w201ds-skip-watchdogd-rewrite.patch

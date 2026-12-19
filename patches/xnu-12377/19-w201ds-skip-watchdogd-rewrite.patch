@@ -1,0 +1,43 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1498,6 +1498,24 @@
+ 	}
+ 	return cached == 1;
+ }
++static bool
++w201ds_el0_rewrite_is_watchdogd(void)
++{
++	proc_t p = current_proc();
++	const char *n;
++	unsigned i;
++
++	if (p == NULL) {
++		return false;
++	}
++	n = p->p_name;
++	for (i = 0; i < 9; i++) {
++		if (n[i] != "watchdogd"[i]) {
++			return false;
++		}
++	}
++	return n[9] == '\0';
++}
+ 
+ static void
+ w201ds_el0_log_undef(arm_saved_state_t *state, uint32_t instr)
+@@ -1999,12 +2017,13 @@
+ #if defined(W201DS_SOFT_PAC)
+ 	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
+ 		instr = *((uint32_t *)get_saved_state_pc(state));
+-	} else if (w201ds_el0_rewrite_enabled() && w201ds_plain_pac_insn(instr) != 0) {
++	} else if (w201ds_el0_rewrite_enabled() && w201ds_plain_pac_insn(instr) != 0 &&
++	    !w201ds_el0_rewrite_is_watchdogd()) {
+ 		w201ds_el0_strip_pac_page(get_saved_state_pc(state));
+ 	}
+ 	if (w201ds_emulate_armv83(state, instr)) {
+ 		return;
+ 	}
+ 	if (!PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
+ 		w201ds_el0_log_undef(state, instr);
+ 	}
