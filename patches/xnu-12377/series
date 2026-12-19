@@ -19,3 +19,5 @@
 19-w201ds-skip-watchdogd-rewrite.patch
 20-w201ds-watchdogd-name-procselfname.patch
 21-w201ds-proc-dump-timer.patch
+22-w201ds-disable-decmpfs-verify.patch
+23-w201ds-revalidate-text-page-allow.patch

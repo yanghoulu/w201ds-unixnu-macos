@@ -1,0 +1,13 @@
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -9581,6 +9581,9 @@
+ 	ca_event_t             ca_event = NULL;
+ 	vm_prot_t              prot;
+ 	VM_MAP_LOCK_CTX_DECLARE(ctx);
++	/* W201DS: rewritten PAC pages would be reported corrupt; skip the text-page diagnosis */
++	return KERN_SUCCESS;
++
+ 
+ 	map = task->map;
+ 	if (task->map == NULL) {

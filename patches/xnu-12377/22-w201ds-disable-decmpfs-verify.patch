@@ -1,0 +1,19 @@
+diff --git a/bsd/kern/decmpfs.c b/bsd/kern/decmpfs.c
+--- a/bsd/kern/decmpfs.c
++++ b/bsd/kern/decmpfs.c
+@@ -1347,6 +1347,7 @@
+ 	 */
+ 	err = VNOP_VERIFY(vp, f_offset, NULL, 0, &verify_block_size, NULL,
+ 	    VNODE_VERIFY_DEFAULT, NULL, NULL);
++	verify_block_size = 0; /* W201DS: rewritten pages fail decmpfs data hashes; skip verify */
+ 	if (err) {
+ 		ErrorLogWithPath("VNOP_VERIFY returned error = %d\n", err);
+ 		goto out;
+@@ -1749,6 +1750,7 @@
+ 
+ 	/* If the verify block size is larger than the page size, the UPL needs to aligned to it */
+ 	err = VNOP_VERIFY(vp, uplPos, NULL, 0, &verify_block_size, NULL, VNODE_VERIFY_DEFAULT, NULL, NULL);
++	verify_block_size = 0; /* W201DS: rewritten pages fail decmpfs data hashes; skip verify */
+ 	if (err) {
+ 		goto out;
+ 	} else if (verify_block_size) {
