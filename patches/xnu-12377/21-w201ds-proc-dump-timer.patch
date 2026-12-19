@@ -1,0 +1,43 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1466,6 +1466,24 @@
+ 
+ extern void clock_get_uptime(uint64_t *result);
+ extern void nanoseconds_to_absolutetime(uint64_t nanoseconds, uint64_t *result);
++#include <kern/thread_call.h>
++extern void tb710fu_dump_procs(void);
++static thread_call_t w201ds_diag_call;
++
++static void
++w201ds_el0_diag_tick(thread_call_param_t p0, thread_call_param_t p1)
++{
++	uint64_t now = 0;
++	uint64_t interval = 0;
++
++	(void)p0;
++	(void)p1;
++	tb710fu_dump_procs();
++	clock_get_uptime(&now);
++	nanoseconds_to_absolutetime(30000000000ULL, &interval);
++	thread_call_enter_delayed(w201ds_diag_call, now + interval);
++}
++
+ static bool
+ w201ds_el0_rewrite_enabled(void)
+ {
+@@ -1495,6 +1513,14 @@
+ 			return false;
+ 		}
+ 		cached = 1;
++		if (w201ds_diag_call == NULL) {
++			w201ds_diag_call = thread_call_allocate(w201ds_el0_diag_tick, NULL);
++		}
++		if (w201ds_diag_call != NULL) {
++			uint64_t first = 0;
++			nanoseconds_to_absolutetime(20000000000ULL, &first);
++			thread_call_enter_delayed(w201ds_diag_call, now + first);
++		}
+ 	}
+ 	return cached == 1;
+ }
