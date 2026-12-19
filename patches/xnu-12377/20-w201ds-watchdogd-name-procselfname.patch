@@ -1,0 +1,31 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1498,21 +1498,19 @@
+ 	}
+ 	return cached == 1;
+ }
++extern void proc_selfname(char *buf, int size);
+ static bool
+ w201ds_el0_rewrite_is_watchdogd(void)
+ {
+-	proc_t p = current_proc();
+-	const char *n;
++	char name[24];
+ 	unsigned i;
+ 
+-	if (p == NULL) {
+-		return false;
+-	}
+-	n = p->p_name;
++	name[0] = '\0';
++	proc_selfname(name, sizeof(name));
+ 	for (i = 0; i < 9; i++) {
+-		if (n[i] != "watchdogd"[i]) {
++		if (name[i] != "watchdogd"[i]) {
+ 			return false;
+ 		}
+ 	}
+-	return n[9] == '\0';
++	return name[9] == '\0';
+ }
